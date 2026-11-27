@@ -1,5 +1,17 @@
 # 圖片來源紀錄
 
+## 腳本產生
+
+以下均由 [`tools/pixel-art/generate.js`](../../../tools/pixel-art/generate.js) 產生；從 repo 根目錄執行 `bun tools/pixel-art/generate.js`。
+
+| 檔案（相對於 `assets/`） | 數量 |
+|---|---:|
+| `pixel/v1/{grass,scrub,rubble,water}-[0-2].png` | 12 |
+| `pixel/v1/{cliff,fog,plaza}.png` | 3 |
+| `pixel/v1/{road,bridge}-{0..15}.png` | 32 |
+
+## AI 生成
+
 每張圖片一列。AI 生成的圖沒有來源紀錄就不要放進 repo。
 
 | 欄位 | 說明 |
