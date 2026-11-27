@@ -46,22 +46,27 @@ test("回訪逐棟、玩家用語與雙窗界線", () => {
     if (shared) view.town.town.shared = shared;
     const root = view.tree();
     playerScreen(root);
-    return [text(findById(root, "visit-summary")), texts(findById(root, "map-view")).filter(s => /^(哨站|民居)$/.test(s))];
+    const sprites = findById(root, "map-view").kids.flatMap(node => {
+      if (node.tag !== "image") return [];
+      const match = node.src.match(/\/(outpost|house)\.png$/);
+      return match ? [match[1]] : [];
+    });
+    return [text(findById(root, "visit-summary")), sprites.sort()];
   };
   expect(screen(a, model(0, 0, []))).toEqual(["", []]);
-  expect(screen(b, model(5, 4, [outpost]))).toEqual(["", ["哨站"]]);
+  expect(screen(b, model(5, 4, [outpost]))).toEqual(["", ["outpost"]]);
   const current = model(9, 19, [outpost, house]);
   const all = "上次查看後：進帳 19 份、完工 2 棟、揭開 67 格";
   const last = "上次查看後：進帳 15 份、完工 1 棟、揭開 0 格";
   expect(screen(a, current)).toEqual([all, []]);
-  expect(screen(b, current)).toEqual([last, ["哨站"]]);
+  expect(screen(b, current)).toEqual([last, ["outpost"]]);
   a.cx.nextTimer();
-  expect(screen(a)).toEqual([all, ["哨站"]]);
-  expect(screen(b)).toEqual([last, ["哨站"]]);
+  expect(screen(a)).toEqual([all, ["outpost"]]);
+  expect(screen(b)).toEqual([last, ["outpost"]]);
   a.cx.nextTimer();
-  expect(screen(a)).toEqual([all, ["哨站", "民居"]]);
+  expect(screen(a)).toEqual([all, ["house", "outpost"]]);
   b.cx.nextTimer();
-  expect(screen(b)).toEqual([last, ["哨站", "民居"]]);
+  expect(screen(b)).toEqual([last, ["house", "outpost"]]);
 });
 
 test("無變化不顯示摘要", () => {
@@ -190,6 +195,7 @@ test("地面、操作與點擊的遮擋順序", () => {
   const cell = { x: 3, y: 1 };
   const map = findById(sharedMapView({
     revealed: new Set(["0,0", "2,0", "3,1", "2,1", "3,0"]), radius: 4, terrainVersion: 1,
+    devMode: true,
     buildings: [{ building: "outpost", label: "哨站", cells: [cell] }],
     selected: { x: 2, y: 1 }, preview: { cells: [{ x: 3, y: 0 }, { x: 4, y: 0 }] },
     tile: { w: 64, h: 32 }, camera: { x: 0, y: 0 }, roadPicking: true,
@@ -226,6 +232,7 @@ test("全城建物圖徑與前角", async () => {
       return { building, label, x, y, ...footprint, cells: footprintCells(building, { x, y }) };
     });
     town.town.shared = readSharedCity({ terrainVersion: 1, buildings });
+    town.devMode = true;
     const map = findById(tree(), "map-view");
     const center = { building: "town-center", x: -1, y: -1, w: 3, h: 3 };
     for (const { building, x, y, w, h } of [...buildings, center]) {
@@ -271,6 +278,7 @@ test("縮放、字級與相機命中", async () => {
   const settings = spyOn(await import("herdr"), "settings");
   try {
     const { town, cx, tree } = open();
+    town.devMode = true;
     for (const zoom of [1, 1.2]) {
       settings.mockReturnValue({ zoom });
       for (const width of [400, 480]) {
@@ -350,18 +358,29 @@ test("人口門檻與換料用語", () => {
   }
 });
 
-test("人口維護與缺人只用玩家用語", () => {
-  const { town, tree } = open();
+test("地圖標籤切換與缺人復工", () => {
+  const { town, tree, cx } = open();
   const building = (type, label, x, y) => ({ building: type, label, x, y, w: 2, h: 2, cells: [{ x, y }], reveal: 2 });
   const buildings = [building("market", "市場", 2, 1), building("library", "書庫", -3, 2)];
-  town.town.shared = readSharedCity({ buildings });
+  const { queue, work } = town.town.shared.city;
+  town.town.shared = readSharedCity({ buildings, queue, work });
+  const map = () => findById(tree(), "map-view");
+  const toggle = () => findByText(tree(), "開發模式").handlers.click({}, cx);
   expect(playerScreen(findById(tree(), "top"))).toContain("人口 2/2|維護 5.88%");
-  expect(playerScreen(tree())).toContain("書庫・缺人");
-  expect(text(findById(tree(), "map"))).not.toContain("市場・缺人");
+  const warningOnly = () => {
+    const layer = map();
+    expect(texts(layer)).toEqual(["缺人"]);
+    expect(layer.kids.find(node => node.kids.includes("缺人")).props.text_color).toBe("blocked");
+  };
+  warningOnly();
+  toggle();
+  expect(texts(map()).sort()).toEqual(["城鎮中心", "市場", "書庫・缺人", "施工·哨站", "預定·民居"].sort());
+  toggle();
+  warningOnly();
   buildings.push(building("house", "民居", 2, 3));
   town.town.shared = readSharedCity({ buildings });
   expect(playerScreen(findById(tree(), "top"))).toContain("人口 5/6|維護 8.33%");
-  expect(playerScreen(tree())).not.toContain("書庫・缺人");
+  expect(texts(map())).toEqual([]);
 });
 
 test("沿線預覽", () => {

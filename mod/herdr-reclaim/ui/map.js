@@ -29,7 +29,7 @@ const paintOf = (style, t) => (style.kind === "slash"
 
 export function sharedMapView({
   revealed, queue = [], buildings = [], legal = [], preview = null, selected = null, theme: t, tile, camera,
-  terrainVersion, terrainSeed, roadArmLength, roads, roadPicking = false,
+  terrainVersion, terrainSeed, roadArmLength, roads, roadPicking = false, devMode = false,
   radius = MAP_RADIUS, onPick, onPan, viewport = null,
 }) {
   const origin = originInContent(radius, tile);
@@ -114,15 +114,18 @@ export function sharedMapView({
       .text_color(color)
       .child(text);
   };
-  children.push(label(centerFront, "城鎮中心", t.accent, true));
+  if (devMode) children.push(label(centerFront, "城鎮中心", t.accent, true));
   for (const { front, building: b } of completed) {
-    children.push(label(front, b.understaffed ? `${b.label}・缺人` : b.label, b.understaffed ? t.blocked : t.done, true));
+    if (b.understaffed) children.push(label(front, devMode ? `${b.label}・缺人` : "缺人", t.blocked, true));
+    else if (devMode) children.push(label(front, b.label, t.done, true));
   }
-  for (const item of queue) {
-    if (!item.cells?.length) continue; // 升市鎮不占地。
-    children.push(item.stage === "building"
-      ? label(item, `施工·${item.label}`, t.working)
-      : label(item, `預定·${item.label}`, t.accent));
+  if (devMode) {
+    for (const item of queue) {
+      if (!item.cells?.length) continue; // 升市鎮不占地。
+      children.push(item.stage === "building"
+        ? label(item, `施工·${item.label}`, t.working)
+        : label(item, `預定·${item.label}`, t.accent));
+    }
   }
   // 鋪路時的整片命中區接住迷霧上的點；已揭開的格子仍優先用自己的地面菱形命中。
   if (roadPicking) children.push(div().absolute().size_full().on_mouse_down("left", (event, cx) => {

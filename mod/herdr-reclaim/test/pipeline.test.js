@@ -64,6 +64,7 @@ describe("載入鏈", () => {
 
   test("重播回訪不寫帳本", async () => {
     const { town, tree, cx } = await open();
+    town.devMode = true; // 用開發模式的地圖標籤觀察逐棟重播。
     tree(); // 建立這個視窗的查看界線。
     expect((await submitOp(host.home, incomeOp(150_000))).status).toBe("applied");
     const writes = spyOn(fs, "writeFileSync");

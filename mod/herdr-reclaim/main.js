@@ -647,6 +647,7 @@ export default class Town extends View {
     return sharedMapView({
       revealed,
       radius,
+      devMode: this.devMode,
       queue: shared.queue,
       buildings: this.visit && this.visit.visible < shared.buildings.length
         ? shared.buildings.slice(0, this.visit.visible) : shared.buildings,
