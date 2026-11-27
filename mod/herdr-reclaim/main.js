@@ -15,7 +15,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, readTextFile, settings, theme, watchFolder, writeTextFile } from "herdr";
 import { ADAPTER_DIR, activityDir, adapterRoot, loadActivities } from "./core/adapter.js";
 import { loadCity, townOf } from "./core/city-load.js";
-import { CENTER, MAP_RADIUS, gridDistance, cameraFor, clampCamera, contentSize, panCamera } from "./core/grid.js";
+import { CENTER, MAP_RADIUS, TILE, gridDistance, cameraFor, clampCamera, contentSize, panCamera } from "./core/grid.js";
 import { hostIo } from "./core/host-io.js";
 import { CasConflict, CityLedger } from "./core/ledger.js";
 import { quotaLines } from "./core/provider-stats.js";
@@ -234,13 +234,9 @@ async function updateUi(io, change) {
 
 const saveSelection = (io, selection) => updateUi(io, (ui) => withSelection(ui, selection.cityId, selection));
 
-/**
- * 一格的像素大小：地圖佔中央欄的大部分，格子最小 56 px（標籤一定看得清楚），
- * 再大也不超過 84 px；畫不下的部分由原生雙軸捲動處理，不縮格子。
- */
-function tileSize(area) {
-  const w = Math.max(56, Math.min(84, Math.floor(area.width / 5.4)));
-  return { w, h: Math.round(w / 1.909) };
+/** 點陣素材維持實體 1:1；pane 大小只改變可視範圍。 */
+function tileSize(zoom) {
+  return { w: TILE.w / zoom, h: TILE.h / zoom };
 }
 
 /**
@@ -452,7 +448,7 @@ export default class Town extends View {
             .min_w(0)
             .h_full()
             .relative()
-            .child(this.sharedMap(shared, t, cx, mapArea, revealed, route))
+            .child(this.sharedMap(shared, t, cx, mapArea, revealed, route, zoom))
             .when(this.metricsOpen && this.devMode, (element) => element.child(this.metricsPanel(t)))
             .when(Boolean(toastText), (element) => element.child(this.toastView(t, toastText))),
           this.sharedDetail(shared, t, rightW, cx, route),
@@ -628,21 +624,21 @@ export default class Town extends View {
    * 共用城市的地圖：相機與內容區跟著揭開的土地長（至少 MAP_RADIUS，外面多留一圈迷霧）：
    * 完工揭開的土地一定畫得出來、點得到。
    */
-  sharedMap(shared, t, cx, area, revealed, route) {
+  sharedMap(shared, t, cx, area, revealed, route, zoom) {
     // `herdr-app check` 在 eval 裡渲染，時間預算比真的視窗緊：大圖（已揭開上百格）會被
     // 當成「interrupted」而讓 check 失敗，與載入好壞無關。檢查模式只畫中心附近，
     // 大圖的實際畫面由真的視窗驗證；runtime 仍然畫全部已揭開的土地。
     const radius = checking()
       ? Math.min(5, sharedRadius(revealed))
       : sharedRadius(revealed);
-    const tile = tileSize(area);
+    const tile = tileSize(zoom);
     const size = contentSize(radius, tile);
     const anchor = this.focusCell ?? this.anchorCell ?? CENTER;
     const resized = area.width !== this.mapArea?.width || area.height !== this.mapArea?.height;
-    const moved = this.focusCell || !this.camera || this.camera.radius !== radius || resized;
+    const moved = this.focusCell || this.camera?.zoom !== zoom || this.camera.radius !== radius || resized;
     if (moved) {
       this.anchorCell = anchor;
-      this.camera = { radius, ...cameraFor(anchor, area, radius, tile) };
+      this.camera = { radius, zoom, ...cameraFor(anchor, area, radius, tile) };
     }
     this.viewport = area;
     this.mapArea = { width: area.width, height: area.height };

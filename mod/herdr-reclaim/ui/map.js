@@ -9,16 +9,17 @@
 // `legal` 是選好建築之後全部合法錨點；`preview` 是 `siteCheck` 的結果——預覽與下令共用
 // 同一份判準，所以畫成綠色的整片占地就是下令會成功的那一片。
 //
-// 效能：整片底層（迷霧填色、全部格線）是**靜態幾何**，快取起來重複使用；已揭開的格子依
-// 樣式聚成幾條路徑（core/map-style.js 決定每一格落哪一桶），每一幀不是一格一條路徑。
-import { Background, PathBuilder, div } from "gpui-kit";
+// 地面按 x+y 由後往前畫；視野外的霧格不建圖元。向量格線只快取幾何，不含相機位置。
+import { Background, PathBuilder, div, image } from "gpui-kit";
 
+import { terrainAt } from "../core/city-map.js";
 import { CENTER, CENTER_CELLS, MAP_RADIUS, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
 import { mapCells } from "../core/map-style.js";
 import { buildingOf, buildingPolygons } from "./assets.js";
 
-/** 靜態底層快取：key 只有幾何（半徑與格大小），值是不可變的原生路徑。 */
-let baseCache = { key: null, fog: null, outline: null };
+const PIXEL_ROOT = "mods/herdr-reclaim/assets/pixel/v1/";
+const LABEL_SIZE = 10; // 邏輯字級固定，不隨地面縮放。
+let gridCache = { key: null, outline: null };
 
 /** 樣式 → gpui 的背景。 */
 const paintOf = (style, t) => (style.kind === "slash"
@@ -31,7 +32,7 @@ export function sharedMapView({
   radius = MAP_RADIUS, onPick, onPan, viewport = null,
 }) {
   const origin = originInContent(radius, tile);
-  const base = basePaths(radius, tile);
+  const outline = gridOutline(radius, tile);
   const layout = mapCells({ revealed, queue, buildings, terrainVersion, terrainSeed, roadArmLength, roads, legal, preview, selected, radius });
   const spotOf = (cell) => projectTile(cell, tile);
   const marks = layout.marks.map((mark) => {
@@ -72,11 +73,9 @@ export function sharedMapView({
   }
   const size = contentSize(radius, tile);
   const children = [
-    fullPath(base.fog, Background.pattern_slash(t.dim, 1, 4), size, camera),
-    // 已揭開的土地先蓋掉迷霧的斜線：揭開就是看得到地面，不是隔著霧看。
-    fullPath(filled(layout.open, tile, origin), t.background, size, camera),
+    ...groundImages(revealed, radius, tile, origin, camera, viewport, terrainVersion, terrainSeed),
     ...layout.fills.map(({ cells, ...style }) => fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera)),
-    fullPath(base.outline, t.border, size, camera),
+    fullPath(outline, t.border, size, camera),
     ...layout.outlines.map(({ token, dash, cells }) => fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera)),
     ...(roadPicking ? [div().absolute().size_full().on_mouse_down("left", (event, cx) => {
       const p = eventPoint(event.local_position, event.bounds, { w: viewport.width });
@@ -98,7 +97,7 @@ export function sharedMapView({
       .top(camera.y + origin.top + spot.top + Math.round(tile.h * 0.6))
       .w(tile.w * 2)
       .text_center()
-      .text_size(labelSize(tile))
+      .text_size(LABEL_SIZE)
       .text_color(color)
       .child(text);
   };
@@ -119,6 +118,32 @@ export function sharedMapView({
     .child(div().id("map-view").relative().size_full().children(children));
 }
 
+/** 同一座標固定採用同一變體；未知格不查地形。峭壁比一格高一半，底部仍貼齊地面。 */
+function groundImages(revealed, radius, tile, origin, camera, viewport, version, seed) {
+  const images = [];
+  for (let depth = -2 * radius; depth <= 2 * radius; depth++) {
+    for (let x = Math.max(-radius, depth - radius); x <= Math.min(radius, depth + radius); x++) {
+      const cell = { x, y: depth - x };
+      const spot = projectTile(cell, tile);
+      const left = camera.x + origin.left + spot.left;
+      const top = camera.y + origin.top + spot.top;
+      let name = "fog";
+      if (revealed.has(keyOf(cell))) {
+        name = isCenterCell(cell) ? "plaza" : terrainAt(cell, version, seed);
+        if (name !== "plaza" && name !== "cliff") {
+          const hash = Math.imul(x, 73856093) ^ Math.imul(cell.y, 19349663);
+          name += `-${(hash >>> 0) % 3}`;
+        }
+      } else if (viewport && (left + tile.w <= 0 || top + tile.h <= 0 || left >= viewport.width || top >= viewport.height)) {
+        continue;
+      }
+      const lift = name === "cliff" ? tile.h / 2 : 0;
+      images.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top - lift).w(tile.w).h(tile.h + lift));
+    }
+  }
+  return images;
+}
+
 // ---- 向量路徑
 
 /** 一格的菱形四個角（內容座標）。 */
@@ -134,22 +159,20 @@ function diamondPoints({ x, y }, tile, origin) {
   ];
 }
 
-/** 靜態底層：整片迷霧與整張格線只有幾何（半徑、格大小），所以只建一次。 */
-function basePaths(radius, tile) {
+/** 整張格線只與格子幾何有關。 */
+function gridOutline(radius, tile) {
   const key = `${radius}|${tile.w}|${tile.h}`;
-  if (baseCache.key === key) return baseCache;
+  if (gridCache.key === key) return gridCache.outline;
   const origin = originInContent(radius, tile);
-  const fog = PathBuilder.fill();
   const outline = PathBuilder.stroke(1);
   for (let x = -radius; x <= radius; x++) {
     for (let y = -radius; y <= radius; y++) {
       const points = diamondPoints({ x, y }, tile, origin);
-      fog.add_polygon(points).close();
       outline.add_polygon(points).close();
     }
   }
-  baseCache = { key, fog: fog.build(), outline: outline.build() };
-  return baseCache;
+  gridCache = { key, outline: outline.build() };
+  return gridCache.outline;
 }
 
 /** 已揭開的格子（少數）：每次重繪重建一條路徑。 */
@@ -159,7 +182,7 @@ function stroked(cells, tile, origin, dash) {
   return builder.build();
 }
 
-/** 一整片格子填成同一個顏色（已揭開的土地把迷霧的斜線蓋掉，露出來的是地面）。 */
+/** 將同一樣式的道路、橋或占地狀態合成一條覆蓋路徑。 */
 function filled(cells, tile, origin) {
   const builder = PathBuilder.fill();
   for (const spot of cells) builder.add_polygon(diamondPoints(spot, tile, origin)).close();
@@ -221,7 +244,6 @@ function centerBlock(t, tile, origin, radius, onPick, camera) {
   const points = localDiamond(tile);
   const cells = CENTER_CELLS.map((spot) => {
     const box = cellBox(spot, tile, origin, radius, onPick, camera)
-      .child(tilePath(fillPath(points), t.selected, tile))
       .child(tilePath(PathBuilder.stroke(1).add_polygon(points).close().build(), t.muted, tile));
     neighbors(spot).forEach((neighbor, i) => {
       if (!isCenterCell(neighbor)) box.child(tilePath(
@@ -234,10 +256,10 @@ function centerBlock(t, tile, origin, radius, onPick, camera) {
   const label = div()
     .absolute()
     .left(camera.x + origin.left + anchor.left)
-    .top(camera.y + origin.top + anchor.top + (tile.h - labelSize(tile)) / 2)
+    .top(camera.y + origin.top + anchor.top + (tile.h - LABEL_SIZE) / 2)
     .w(tile.w)
     .text_center()
-    .text_size(labelSize(tile) + 1)
+    .text_size(LABEL_SIZE + 1)
     .font_semibold()
     .text_color(t.accent)
     .child("城鎮中心");
@@ -270,9 +292,4 @@ function buildingMarkAt(mock, tile, color, spot, origin, camera) {
     .w(tile.w)
     .h(tile.h)
     .child(buildingMark(mock, tile, color));
-}
-
-/** 格子最小 56 px，所以標籤一定看得清楚（不再隨 pane 縮小而互相重疊）。 */
-function labelSize(tile) {
-  return Math.max(8, Math.min(10, Math.round(tile.w / 9)));
 }

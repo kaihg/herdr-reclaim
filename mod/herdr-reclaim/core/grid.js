@@ -33,8 +33,8 @@ export function isCenterCell(cell) {
 /** 地圖至少畫到這個半徑（共用城市會隨揭開範圍長大，見 main.js 的 sharedRadius）。 */
 export const MAP_RADIUS = 9;
 
-/** 預設格大小（實際大小依 pane 寬度調整，見 main.js 的 tileSize）。 */
-export const TILE = { w: 84, h: 44 };
+/** 點陣地面素材的實體像素大小；畫面投影與命中都使用除以 zoom 的同一格。 */
+export const TILE = { w: 64, h: 32 };
 
 export function keyOf({ x, y }) {
   return `${x},${y}`;

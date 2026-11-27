@@ -128,6 +128,7 @@ export function installHost({ checking = true, home } = {}) {
   mock.module("gpui-kit", () => ({
     View: class {},
     div: () => element("div"),
+    image: (src) => Object.assign(element("image"), { src }),
     Background: { solid: (token) => ({ token, opacity() { return this; } }), pattern_slash: () => ({}) },
     PathBuilder: { fill: pathBuilder, stroke: pathBuilder },
   }));

@@ -1,6 +1,5 @@
 // 地圖每一格的填色、框線與記號（#25–#27）：純資料，不碰 gpui。
-// 這裡釘住「地形、預定地、工地、建築、合法錨點、選取」各自落在哪一個樣式桶，
-// 以及預覽格不會同時被算成地形（否則預覽的紅綠會被下面的地形蓋掉）。
+// 地形由點陣圖呈現；此處檢查其上覆蓋的填色、框線與記號。
 import { describe, expect, test } from "bun:test";
 
 import { footprintCells, legalSites, revealedCells, siteCheck } from "../core/city-map.js";
@@ -18,25 +17,20 @@ const REVEALED = revealedCells(CITY);
 const bucketOf = (layout, key, spotKey) => layout[key].find((bucket) => bucket.cells.some((cell) => `${cell.x},${cell.y}` === spotKey));
 
 describe("地圖樣式（mapCells）", () => {
-  test("已揭開的每一格都有一個填色與一個框線；迷霧不算", () => {
+  test("所有已揭開格都有點擊區與框線，迷霧沒有覆蓋色", () => {
     const layout = mapCells({ ...CITY, revealed: REVEALED, radius: RADIUS });
-    expect(layout.open).toHaveLength(REVEALED.size);
-    const filled = layout.fills.flatMap((bucket) => bucket.cells.map((cell) => `${cell.x},${cell.y}`));
+    expect(new Set(layout.open.map(({ x, y }) => `${x},${y}`))).toEqual(REVEALED);
     const outlined = layout.outlines.flatMap((bucket) => bucket.cells.map((cell) => `${cell.x},${cell.y}`));
-    expect(new Set(filled)).toEqual(new Set([...REVEALED]));
     expect(new Set(outlined)).toEqual(new Set([...REVEALED]));
     // 迷霧裡沒有填色。
     const fog = [...layout.fills.flatMap((bucket) => bucket.cells)].filter((cell) => !REVEALED.has(`${cell.x},${cell.y}`));
     expect(fog).toEqual([]);
   });
 
-  test("地形依種類分桶；深水的框線用深水色，其餘是邊框色", () => {
+  test("地形不疊純色，深水保留深水色框線", () => {
     const layout = mapCells({ ...CITY, revealed: REVEALED, radius: RADIUS });
-    // (-2, -3) 是手繪的深水；它與草地不會在同一個填色桶。
-    const water = bucketOf(layout, "fills", "-2,-3");
-    const grass = bucketOf(layout, "fills", "0,0");
-    expect(water.token).toBe("ansi4");
-    expect(grass.token).not.toBe("ansi4");
+    expect(bucketOf(layout, "fills", "-2,-3")).toBeUndefined();
+    expect(bucketOf(layout, "fills", "1,3")).toBeUndefined();
     expect(bucketOf(layout, "outlines", "-2,-3").token).toBe("ansi4");
     expect(bucketOf(layout, "outlines", "0,0").token).toBe("border");
   });

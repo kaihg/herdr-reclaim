@@ -1,7 +1,7 @@
 // 共用城市地圖每一格的樣式（#25–#27）：純資料，不碰 gpui，也不改任何數值。
 //
-// 一格的填色與框線聚成同一條路徑：已揭開的格子會隨建築一直長（哨站一次 11×11），每格各畫
-// 一條路徑會讓每一幀都在畫幾百條。只有預覽這種「少數且各自不同」的格子另外列成 marks。
+// 點陣地面由畫面繪製。道路、工地等覆蓋色與框線各依樣式合併成路徑；
+// 只有預覽與建築等各自不同的格子另外列成 marks。
 //
 // 顏色只給 token（主題色名），由畫面換成實際顏色；所以這一支可以在 bun 下直接測。
 import { groundAt, TERRAIN } from "./city-map.js";
@@ -13,7 +13,7 @@ const slash = (token, width, gap) => ({ kind: "slash", token, width, gap });
 
 /**
  * 回傳 `{ open, fills, outlines, marks, preview }`：
- *   open     已揭開的格子（先鋪一層背景，蓋掉迷霧的斜線）
+ *   open     已揭開的格子（畫面用來建立點擊區）
  *   fills    同一種填色的格子（`cells` 是格座標）
  *   outlines 同一種框線的格子（`token`、`dash`，虛線用 `[on, off]`）
  *   marks    預覽格（`{ spot, blocked }`）與完工建築（`{ spot, recipe }`）：各自畫
@@ -72,7 +72,7 @@ export function mapCells({ revealed, queue = [], buildings = [], terrainVersion,
         continue;
       }
       const terrain = TERRAIN[ground];
-      fillOf(`terrain:${ground}`, solid(terrain?.token ?? "raised", 0.5), spot);
+      if (ground === "road") fillOf("road", solid(terrain.token, 0.5), spot);
       if (selected && selected.x === x && selected.y === y) outlineOf("selected", "accent", null, spot);
       else if (legalAnchors.has(key)) outlineOf("legal", "accent", [2, 4], spot);
       else outlineOf(`border:${terrain?.token ?? "border"}`, terrain?.buildable === false ? terrain.token : "border", null, spot);

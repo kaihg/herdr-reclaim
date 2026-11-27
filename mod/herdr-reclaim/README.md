@@ -27,7 +27,7 @@ herdr 的開墾城鎮 mod。這個資料夾是 mod 本體：**一座共用城市
 | `core/host-io.js` | 儲存介面的 host 適配層：herdr 的原生 CAS 衝突 → `CasConflict`（見下） |
 | `core/blobs.js`／`core/pages.js`／`core/bytes.js`／`core/cas.js` | 帳本的內容檔、分頁索引、雜湊與 CAS 工具 |
 | `core/map-style.js` | 地圖每一格的樣式（填色、框線、預覽與建築記號）：純資料，依樣式分桶讓畫面只畫幾條路徑 |
-| `ui/map.js` | 共用城市的地圖繪製（地形、預定地、工地、建築、選址預覽） |
+| `ui/map.js` | 點陣地面固定實體 64×32，迷霧只畫可視區；道路、施工與選址標記仍疊向量 |
 | `ui/assets.js` | 建築 mock 的輪廓（向量，不影響數值） |
 | `scenarios/shared-city.js` | `herdr-app check` 的固定情境；正式 runtime 不拿它入帳 |
 | `test/city-load.test.js` | 正式載入路徑的整合測試：多 repo／多 session／`/new`／resume 只增加共用庫存、不建立 `cities/`、重載不雙算 |

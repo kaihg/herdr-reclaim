@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 
 import { MAP_RADIUS, TILE, cellAtEvent, cellAtOffset, contentSize, eventPoint, originInContent, projectTile } from "../core/grid.js";
 
-const tile = { w: 84, h: 44 };
+const tile = { w: 64 / 1.2, h: 32 / 1.2 };
 const cell = (dx, dy) => ({ x: dx, y: dy });
 
 describe("cellAtOffset：地面菱形命中", () => {
@@ -59,9 +59,9 @@ describe("投影與內容區", () => {
     expect(size).toEqual({ width: (2 * radius + 1) * tile.w, height: (2 * radius + 1) * tile.h });
     // 最左邊那一格（x = -r, y = r）的左緣、最上面那一格（x = y = -r）的上緣都貼齊內容區。
     const leftmost = projectTile({ x: -radius, y: radius }, tile);
-    expect(origin.left + leftmost.left).toBe(0);
+    expect(origin.left + leftmost.left).toBeCloseTo(0);
     const topmost = projectTile({ x: -radius, y: -radius }, tile);
-    expect(origin.top + topmost.top).toBe(0);
+    expect(origin.top + topmost.top).toBeCloseTo(0);
   });
 
   test("真實半徑是 19×19＝361 格（驗收的 300 格情境）", () => {

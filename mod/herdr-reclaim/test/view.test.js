@@ -5,6 +5,7 @@
 // 指標事件。
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { terrainAt } from "../core/city-map.js";
 import { selectionOf } from "../core/selection.js";
 import { SHARED_CITY_ID, readSharedCity } from "../core/shared-city.js";
 import { RULES_VERSION } from "../core/rules.js";
@@ -139,6 +140,66 @@ test("新城外框與道路", () => {
     }
   }
   expect(roadCenters.sort()).toEqual(expectedRoads.sort());
+});
+
+test("逐格圖徑與重繪", () => {
+  const { town, cx, tree } = open();
+  town.town.shared = readSharedCity({ terrainVersion: 1 });
+  resize(tree(), { width: 1600, height: 800 }, cx);
+  const map = findById(tree(), "map-view");
+  const images = map.kids.filter((el) => el.tag === "image");
+  const root = "mods/herdr-reclaim/assets/pixel/v1/";
+  const { w, h, left, top } = findById(map, "map-0-0").props;
+  const grass = new Set();
+  const depths = [];
+  for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) {
+    const r = Math.max(Math.abs(x), Math.abs(y));
+    const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : terrainAt({ x, y }, 1);
+    const matches = images.filter(({ props }) => props.left === left + (x - y) * w / 2
+      && props.top + props.h === top + (x + y) * h / 2 + h);
+    expect(matches).toHaveLength(1);
+    const [img] = matches;
+    expect(img.props.w).toBe(w);
+    expect(img.props.h).toBe(kind === "cliff" ? h * 1.5 : h);
+    if (["cliff", "fog", "plaza"].includes(kind)) expect(img.src).toBe(`${root}${kind}.png`);
+    else expect([0, 1, 2].map((i) => `${root}${kind}-${i}.png`)).toContain(img.src);
+    if (kind === "grass") grass.add(img.src);
+    depths[images.indexOf(img)] = x + y;
+  }
+  expect(grass.size).toBe(3);
+  expect(depths).toEqual([...depths].sort((a, b) => a - b));
+  expect(findById(tree(), "map-view").kids.filter((el) => el.tag === "image").map((el) => el.src))
+    .toEqual(images.map((el) => el.src));
+});
+
+test("縮放、字級與相機命中", async () => {
+  const settings = spyOn(await import("herdr"), "settings");
+  try {
+    const { town, cx, tree } = open();
+    for (const zoom of [1, 1.2]) {
+      settings.mockReturnValue({ zoom });
+      for (const width of [400, 480]) {
+        resize(tree(), { width, height: 260 }, cx);
+        const map = findById(tree(), "map");
+        const center = findById(map, "map-0-0").props;
+        expect(center.w).toBe(64 / zoom);
+        expect(center.h).toBe(32 / zoom);
+        expect(Math.abs(center.left + center.w / 2 - town.viewport.width / 2)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(center.top + center.h / 2 - town.viewport.height / 2)).toBeLessThanOrEqual(0.5);
+        const layers = findById(map, "map-view").kids;
+        expect(layers.find((el) => el.kids.includes("預定·民居")).props.text_size).toBeGreaterThanOrEqual(10);
+        map.handlers.wheel({ delta: { x: -20, y: -10 } }, cx);
+        const panned = tree();
+        const moved = findById(panned, "map-0-0");
+        expect(moved.props.left).toBeCloseTo(center.left - 20);
+        expect(moved.props.top).toBeCloseTo(center.top - 10);
+        findById(panned, "map-0-1").handlers.mouseDown.left({ bounds: { width: 64 }, local_position: { x: 63, y: 1 } }, cx);
+        expect(town.selection).toMatchObject({ x: 0, y: 0 });
+      }
+    }
+  } finally {
+    settings.mockRestore();
+  }
 });
 
 test("道路文字", () => {
