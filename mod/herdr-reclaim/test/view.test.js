@@ -17,6 +17,7 @@ import {
 
 installHost({ checking: true });
 const { default: Town } = await import("../main.js");
+const { sharedMapView } = await import("../ui/map.js");
 
 /** 每個測試都自己開一個實例：兩個實例共用同一份模組狀態（地圖的靜態路徑快取），但狀態互不影響。 */
 function open() {
@@ -121,22 +122,26 @@ test("新城外框與道路", () => {
   const roads = map.kids.filter((node) => node.tag === "image" && node.src.includes("/road-"));
   const roadCenters = roads.map(({ props }) => [props.left + props.w / 2, props.top]);
   const expectedRoads = [];
+  const rim = map.kids.find(node => node.tag === "path" && node.color === "accent");
+  const edges = [];
   for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) {
     const tile = findById(map, `map-${x}-${y}`);
     expect(tile).not.toBeNull();
     if (Math.abs(x) <= 1 && Math.abs(y) <= 1) {
-      const p = [[tile.props.w / 2, 0], [tile.props.w, tile.props.h / 2], [tile.props.w / 2, tile.props.h], [0, tile.props.h / 2]];
+      const { left, top, w, h } = tile.props;
+      const dx = left - rim.props.left, dy = top - rim.props.top;
+      const p = [[dx + w / 2, dy], [dx + w, dy + h / 2], [dx + w / 2, dy + h], [dx, dy + h / 2]];
       const exposed = [y === -1, x === 1, y === 1, x === -1];
-      expect(tile.kids.filter((edge) => edge.color === "accent").map((edge) => edge.path[0]))
-        .toEqual(p.flatMap((point, i) => exposed[i] ? [[point, p[(i + 1) % 4]]] : []));
+      edges.push(...p.flatMap((point, i) => exposed[i] ? [[point, p[(i + 1) % 4]]] : []));
       town.picking = "house";
-      town.pickSite(x, y, cx);
+      tile.handlers.mouseDown.left({ local_position: { x: w / 2, y: h / 2 }, bounds: { width: w } }, cx);
       expect(text(tree())).toContain("不能放");
       expect(findByText(tree(), "預定這裡")).toBeNull();
     } else if (Math.abs(x) + Math.abs(y) === 2 && (x === 0 || y === 0)) {
       expectedRoads.push([tile.props.left + tile.props.w / 2, tile.props.top]);
     }
   }
+  expect(rim.path.slice().sort()).toEqual(edges.sort());
   expect(roadCenters.sort()).toEqual(expectedRoads.sort());
 });
 
@@ -179,6 +184,34 @@ test("逐格地形、道路與橋的圖徑與重繪", () => {
   expect(depths).toEqual([...depths].sort((a, b) => a - b));
   expect(findById(tree(), "map-view").kids.filter((el) => el.tag === "image").map((el) => el.src))
     .toEqual(images.map((el) => el.src));
+});
+
+test("地面、操作與點擊的遮擋順序", () => {
+  const cell = { x: 3, y: 1 };
+  const map = findById(sharedMapView({
+    revealed: new Set(["0,0", "2,0", "3,1", "2,1", "3,0"]), radius: 4, terrainVersion: 1,
+    buildings: [{ building: "outpost", label: "哨站", cells: [cell] }],
+    selected: { x: 2, y: 1 }, preview: { cells: [{ x: 3, y: 0 }, { x: 4, y: 0 }] },
+    tile: { w: 64, h: 32 }, camera: { x: 0, y: 0 }, roadPicking: true,
+    theme: new Proxy({}, { get: (_, token) => token }),
+  }), "map-view");
+  // 讀取實際圖徑、筆色、文字與事件，不靠測試專用的圖層標籤。
+  const order = map.kids.map(node => {
+    if (node.tag === "image") {
+      if (/\/road-/.test(node.src)) return "道路";
+      return /\/(town-center|outpost)\.png$/.test(node.src) ? "立體物" : "地面";
+    }
+    if (node.handlers.mouseDown) return node.props.id ? "格子點擊" : "鋪路點擊";
+    if (node.tag === "path") {
+      // 中心外框用開放線段；選取用同色的封閉菱形。
+      return node.color === "accent" && node.path[0].length === 4 ? "選取" : "地面標示";
+    }
+    if (node.kids.some(kid => typeof kid === "string")) return "標籤";
+    return node.props.id === "preview-3-0" ? "預覽" : "迷霧預覽";
+  });
+  expect(order.filter((kind, i) => kind !== order[i - 1])).toEqual([
+    "地面", "道路", "地面標示", "立體物", "選取", "預覽", "迷霧預覽", "標籤", "鋪路點擊", "格子點擊",
+  ]);
 });
 
 test("全城建物圖徑與前角", async () => {

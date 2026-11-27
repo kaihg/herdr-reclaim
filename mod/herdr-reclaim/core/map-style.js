@@ -24,6 +24,7 @@ export function sceneryInOrder(cliffs, center, buildings) {
  *   open     已揭開的格子（畫面用來建立點擊區）
  *   fills    同一種填色的格子（`cells` 是格座標）
  *   outlines 同一種框線的格子（`token`、`dash`，虛線用 `[on, off]`）
+ *            fills 與 outlines 的 `layer` 決定畫在立體物之前（ground）或之後（overlay）
  *   marks    已揭開格上的預覽（含阻擋與橋的標示）
  *   preview  整片預覽（畫面用來把伸進迷霧的那一角畫成阻擋色）
  */
@@ -36,12 +37,12 @@ export function mapCells({ revealed, queue = [], buildings = [], terrainVersion,
   const outlines = new Map();
   const open = [];
   const marks = [];
-  const fillOf = (key, style, spot) => {
-    if (!fills.has(key)) fills.set(key, { ...style, cells: [] });
+  const fillOf = (layer, key, style, spot) => {
+    if (!fills.has(key)) fills.set(key, { layer, ...style, cells: [] });
     fills.get(key).cells.push(spot);
   };
-  const outlineOf = (key, token, dash, spot) => {
-    if (!outlines.has(key)) outlines.set(key, { token, dash, cells: [] });
+  const outlineOf = (layer, key, token, dash, spot) => {
+    if (!outlines.has(key)) outlines.set(key, { layer, token, dash, cells: [] });
     outlines.get(key).cells.push(spot);
   };
   for (let x = -radius; x <= radius; x++) {
@@ -58,24 +59,24 @@ export function mapCells({ revealed, queue = [], buildings = [], terrainVersion,
       }
       const ground = groundAt(city, spot);
       if (ground === "building") {
-        fillOf("done", solid("done", 0.3), spot);
-        outlineOf("done", "done", null, spot);
+        fillOf("ground", "done", solid("done", 0.3), spot);
+        outlineOf("ground", "done", "done", null, spot);
         continue;
       }
       if (ground === "site") {
-        fillOf("site", slash("working", 1, 5), spot);
-        outlineOf("site", "working", null, spot);
+        fillOf("overlay", "site", slash("working", 1, 5), spot);
+        outlineOf("overlay", "site", "working", null, spot);
         continue;
       }
       if (planCells.has(key)) {
-        fillOf("plan", solid("accent", 0.22), spot);
-        outlineOf("plan", "accent", [4, 3], spot);
+        fillOf("overlay", "plan", solid("accent", 0.22), spot);
+        outlineOf("overlay", "plan", "accent", [4, 3], spot);
         continue;
       }
       const terrain = TERRAIN[ground];
-      if (selected && selected.x === x && selected.y === y) outlineOf("selected", "accent", null, spot);
-      else if (legalAnchors.has(key)) outlineOf("legal", "accent", [2, 4], spot);
-      else outlineOf(`border:${terrain?.token ?? "border"}`, terrain?.buildable === false ? terrain.token : "border", null, spot);
+      if (selected && selected.x === x && selected.y === y) outlineOf("overlay", "selected", "accent", null, spot);
+      else if (legalAnchors.has(key)) outlineOf("overlay", "legal", "accent", [2, 4], spot);
+      else outlineOf("ground", `border:${terrain?.token ?? "border"}`, terrain?.buildable === false ? terrain.token : "border", null, spot);
     }
   }
   return {

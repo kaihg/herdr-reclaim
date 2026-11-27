@@ -30,6 +30,21 @@ test("立體物前緣排序", () => {
 });
 
 describe("地圖樣式（mapCells）", () => {
+  test("地面與操作標示分層", () => {
+    const layout = mapCells({
+      ...CITY, revealed: REVEALED, radius: RADIUS,
+      queue: [PLAN, { cells: [{ x: 3, y: 1 }], startedUnit: 1 }],
+      selected: { x: 2, y: 2 }, legal: [{ x: 1, y: 3 }],
+    });
+    for (const [key, layer] of [["-3,2", "ground"], ["3,1", "overlay"], ["4,1", "overlay"]]) {
+      expect(bucketOf(layout, "fills", key).layer).toBe(layer);
+    }
+    const overlay = new Set(["3,1", "4,1", "2,2", "1,3"]);
+    for (const key of REVEALED) {
+      expect(bucketOf(layout, "outlines", key).layer).toBe(overlay.has(key) ? "overlay" : "ground");
+    }
+  });
+
   test("所有已揭開格都有點擊區與框線，迷霧沒有覆蓋色", () => {
     const layout = mapCells({ ...CITY, revealed: REVEALED, radius: RADIUS });
     expect(new Set(layout.open.map(({ x, y }) => `${x},${y}`))).toEqual(REVEALED);

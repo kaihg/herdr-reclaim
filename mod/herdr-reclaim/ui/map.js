@@ -52,7 +52,6 @@ export function sharedMapView({
         tilePath(PathBuilder.stroke(1.5).add_polygon(localDiamond(tile)).close().build(), color, tile),
       ]);
   });
-  const click = layout.open.filter((spot) => !isCenterCell(spot)).map((spot) => cellBox(spot, tile, origin, radius, onPick, camera));
   // 預覽伸進迷霧的那一角：不揭開地形，只把「這一格不能放」畫出來（不建立點擊區）。
   const veil = [];
   for (const cell of layout.preview) {
@@ -75,9 +74,19 @@ export function sharedMapView({
     front: frontCell(b.cells), sprite: buildingSprite(b.building), building: b,
   }));
   const objects = sceneryInOrder(cliffs, { front: centerFront, sprite: "town-center" }, completed);
+  const paths = { ground: [], overlay: [] };
+  for (const { layer, cells, ...style } of layout.fills) {
+    paths[layer].push(fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera));
+  }
+  paths.ground.push(fullPath(outline, t.border, size, camera));
+  for (const { layer, cells, dash, token } of layout.outlines) {
+    paths[layer].push(fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera));
+  }
   const children = [
     ...ground,
     ...routes,
+    ...paths.ground,
+    ...centerPaths(t, tile, origin, size, camera),
     ...objects.map(({ front, sprite }) => {
       const [w, h, height] = sprites[sprite];
       const scale = tile.w / TILE.w;
@@ -88,18 +97,8 @@ export function sharedMapView({
         .top(camera.y + origin.top + spot.top + tile.h - height * scale)
         .w((w + h) * tile.w / 2).h(height * scale);
     }),
-    ...layout.fills.map(({ cells, ...style }) => fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera)),
-    fullPath(outline, t.border, size, camera),
-    ...layout.outlines.map(({ token, dash, cells }) => fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera)),
-    ...(roadPicking ? [div().absolute().size_full().on_mouse_down("left", (event, cx) => {
-      const p = eventPoint(event.local_position, event.bounds, { w: viewport.width });
-      if (!p) return;
-      const spot = cellAtOffset({ x: p.x - camera.x - origin.left, y: p.y - camera.y - origin.top }, tile);
-      if (Math.abs(spot.dx) <= radius && Math.abs(spot.dy) <= radius) onPick({ x: spot.dx, y: spot.dy }, cx);
-    })] : []),
-    ...centerBlock(t, tile, origin, radius, onPick, camera),
+    ...paths.overlay,
     ...marks,
-    ...click,
     ...veil,
   ];
   // 完工標籤放在占地前角下方、獨立於屋頂；施工與排隊維持原位。
@@ -124,6 +123,17 @@ export function sharedMapView({
     children.push(item.stage === "building"
       ? label(item, `施工·${item.label}`, t.working)
       : label(item, `預定·${item.label}`, t.accent));
+  }
+  // 鋪路時的整片命中區接住迷霧上的點；已揭開的格子仍優先用自己的地面菱形命中。
+  if (roadPicking) children.push(div().absolute().size_full().on_mouse_down("left", (event, cx) => {
+    const p = eventPoint(event.local_position, event.bounds, { w: viewport.width });
+    if (!p) return;
+    const spot = cellAtOffset({ x: p.x - camera.x - origin.left, y: p.y - camera.y - origin.top }, tile);
+    if (Math.abs(spot.dx) <= radius && Math.abs(spot.dy) <= radius) onPick({ x: spot.dx, y: spot.dy }, cx);
+  }));
+  for (const spot of CENTER_CELLS) children.push(cellBox(spot, tile, origin, radius, onPick, camera));
+  for (const spot of layout.open) {
+    if (!isCenterCell(spot)) children.push(cellBox(spot, tile, origin, radius, onPick, camera));
   }
   return div()
     .id("map")
@@ -258,16 +268,16 @@ function cellBox(cell, tile, origin, radius, onPick, camera) {
 }
 
 /** 每格只描與中心以外的土地相接的邊；東西南北四個角各有兩條外框。 */
-function centerBlock(t, tile, origin, radius, onPick, camera) {
-  const points = localDiamond(tile);
-  return CENTER_CELLS.map((spot) => {
-    const box = cellBox(spot, tile, origin, radius, onPick, camera)
-      .child(tilePath(PathBuilder.stroke(1).add_polygon(points).close().build(), t.muted, tile));
+function centerPaths(t, tile, origin, size, camera) {
+  const rim = PathBuilder.stroke(2.5);
+  for (const spot of CENTER_CELLS) {
+    const points = diamondPoints(spot, tile, origin);
     neighbors(spot).forEach((neighbor, i) => {
-      if (!isCenterCell(neighbor)) box.child(tilePath(
-        PathBuilder.stroke(2.5).add_polygon([points[i], points[(i + 1) % 4]], false).build(), t.accent, tile,
-      ));
+      if (!isCenterCell(neighbor)) rim.add_polygon([points[i], points[(i + 1) % 4]], false);
     });
-    return box;
-  });
+  }
+  return [
+    fullPath(stroked(CENTER_CELLS, tile, origin), t.muted, size, camera),
+    fullPath(rim.build(), t.accent, size, camera),
+  ];
 }
