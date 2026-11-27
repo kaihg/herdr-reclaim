@@ -27,7 +27,7 @@ export function terrainAt(cell, version = 1, seed) {
   throw new Error(`不支援的地形版本：${version}`);
 }
 
-function completedRoad(city, cell) {
+export function completedRoad(city, cell) {
   if (city?.roads?.[keyOf(cell)]) return true;
   if (cell.x === CENTER.x || cell.y === CENTER.y) {
     const distance = gridDistance(CENTER, cell);
@@ -35,6 +35,13 @@ function completedRoad(city, cell) {
   }
   return false;
 }
+
+/** 接法素材依 neighbors 的北、東、南、西順序分別使用 1、2、4、8。 */
+export function roadMask(city, cell) {
+  return neighbors(cell).reduce((mask, neighbor, i) =>
+    isCenterCell(neighbor) || completedRoad(city, neighbor) ? mask | (1 << i) : mask, 0);
+}
+
 /** 開城道路與已通車路段；佇列裡的道路尚不算距離來源。 */
 function* roadCells(city) {
   const length = city?.roadArmLength ?? START_ROAD_LENGTH;

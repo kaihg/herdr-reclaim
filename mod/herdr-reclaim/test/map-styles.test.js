@@ -35,6 +35,17 @@ describe("地圖樣式（mapCells）", () => {
     expect(bucketOf(layout, "outlines", "0,0").token).toBe("border");
   });
 
+  test("通車不填色，待建與施工道路保留標示", () => {
+    const queue = [
+      { building: "road", startedUnit: 1, cells: [{ x: 3, y: 1 }] },
+      { building: "road", cells: [{ x: 3, y: 0 }] },
+    ];
+    const layout = mapCells({ queue, roads: { "-2,-3": "bridge" }, revealed: REVEALED, radius: RADIUS });
+    for (const key of ["2,0", "-2,-3"]) expect(bucketOf(layout, "fills", key)).toBeUndefined();
+    expect(bucketOf(layout, "outlines", "3,0")).toMatchObject({ token: "accent", dash: [4, 3] });
+    expect(bucketOf(layout, "fills", "3,1")).toMatchObject({ kind: "slash", token: "working" });
+  });
+
   test("預定地是強調色虛線、不在地形桶；完成建築是完成色並各自帶一個記號", () => {
     const layout = mapCells({ ...CITY, revealed: REVEALED, radius: RADIUS });
     const planFill = bucketOf(layout, "fills", "4,1");

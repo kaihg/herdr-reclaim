@@ -1,6 +1,6 @@
 // 共用城市地圖每一格的樣式（#25–#27）：純資料，不碰 gpui，也不改任何數值。
 //
-// 點陣地面由畫面繪製。道路、工地等覆蓋色與框線各依樣式合併成路徑；
+// 地面、道路與橋由點陣圖呈現。工地等覆蓋色與框線各依樣式合併成路徑；
 // 只有預覽與建築等各自不同的格子另外列成 marks。
 //
 // 顏色只給 token（主題色名），由畫面換成實際顏色；所以這一支可以在 bun 下直接測。
@@ -66,13 +66,7 @@ export function mapCells({ revealed, queue = [], buildings = [], terrainVersion,
         outlineOf("plan", "accent", [4, 3], spot);
         continue;
       }
-      if (ground === "road" && roads?.[key] === "bridge") {
-        fillOf("bridge", slash("ansi4", 2, 4), spot);
-        outlineOf("bridge", "muted", null, spot);
-        continue;
-      }
       const terrain = TERRAIN[ground];
-      if (ground === "road") fillOf("road", solid(terrain.token, 0.5), spot);
       if (selected && selected.x === x && selected.y === y) outlineOf("selected", "accent", null, spot);
       else if (legalAnchors.has(key)) outlineOf("legal", "accent", [2, 4], spot);
       else outlineOf(`border:${terrain?.token ?? "border"}`, terrain?.buildable === false ? terrain.token : "border", null, spot);

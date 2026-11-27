@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { groundAt, revealedCells, siteCheck, terrainAt } from "../core/city-map.js";
+import { groundAt, revealedCells, roadMask, siteCheck, terrainAt } from "../core/city-map.js";
 import { grossYield } from "../core/economy.js";
 import { keyOf } from "../core/grid.js";
 import { CityLedger } from "../core/ledger.js";
@@ -10,6 +10,30 @@ import { createFileIo } from "./fs-io.js";
 
 const p = (x, y) => ({ x, y });
 const east = p(2, 0);
+
+test("四向道路的十六種接法", () => {
+  const cell = p(8, 8);
+  for (let mask = 0; mask < 16; mask++) {
+    const roads = { "8,8": "road" };
+    for (const [key, bit] of [["8,7", 1], ["9,8", 2], ["8,9", 4], ["7,8", 8]]) {
+      if (mask & bit) roads[key] = "road";
+    }
+    expect(roadMask({ roads }, cell)).toBe(mask);
+  }
+});
+
+test("開城接中心、轉角橋與未通車道路", () => {
+  const city = {
+    roadArmLength: 3,
+    roads: { "4,-1": "bridge", "5,-1": "bridge" },
+    queue: [
+      { building: "road", startedUnit: 1, cells: [p(4, -2)] },
+      { building: "road", cells: [p(3, -1)] },
+    ],
+  };
+  expect(roadMask(city, east)).toBe(10); // 西接中心、東接開城道路。
+  expect(roadMask(city, p(4, -1))).toBe(6); // 東接橋、南接開城道路。
+});
 
 test("起訖與限長", () => {
   const route = (start, end, city = {}) => previewRoad(city, start, end);

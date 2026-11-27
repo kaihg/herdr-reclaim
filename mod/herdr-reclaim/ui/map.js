@@ -12,7 +12,7 @@
 // 地面按 x+y 由後往前畫；視野外的霧格不建圖元。向量格線只快取幾何，不含相機位置。
 import { Background, PathBuilder, div, image } from "gpui-kit";
 
-import { terrainAt } from "../core/city-map.js";
+import { completedRoad, roadMask, terrainAt } from "../core/city-map.js";
 import { CENTER, CENTER_CELLS, MAP_RADIUS, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
 import { mapCells } from "../core/map-style.js";
 import { buildingOf, buildingPolygons } from "./assets.js";
@@ -33,7 +33,8 @@ export function sharedMapView({
 }) {
   const origin = originInContent(radius, tile);
   const outline = gridOutline(radius, tile);
-  const layout = mapCells({ revealed, queue, buildings, terrainVersion, terrainSeed, roadArmLength, roads, legal, preview, selected, radius });
+  const city = { terrainVersion, terrainSeed, roadArmLength, roads };
+  const layout = mapCells({ revealed, queue, buildings, ...city, legal, preview, selected, radius });
   const spotOf = (cell) => projectTile(cell, tile);
   const marks = layout.marks.map((mark) => {
     if (mark.kind === "building") {
@@ -72,8 +73,10 @@ export function sharedMapView({
       ]));
   }
   const size = contentSize(radius, tile);
+  const { ground, routes } = tileImages(revealed, radius, tile, origin, camera, viewport, city);
   const children = [
-    ...groundImages(revealed, radius, tile, origin, camera, viewport, terrainVersion, terrainSeed),
+    ...ground,
+    ...routes,
     ...layout.fills.map(({ cells, ...style }) => fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera)),
     fullPath(outline, t.border, size, camera),
     ...layout.outlines.map(({ token, dash, cells }) => fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera)),
@@ -119,8 +122,8 @@ export function sharedMapView({
 }
 
 /** 同一座標固定採用同一變體；未知格不查地形。峭壁比一格高一半，底部仍貼齊地面。 */
-function groundImages(revealed, radius, tile, origin, camera, viewport, version, seed) {
-  const images = [];
+function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
+  const ground = [], routes = [];
   for (let depth = -2 * radius; depth <= 2 * radius; depth++) {
     for (let x = Math.max(-radius, depth - radius); x <= Math.min(radius, depth + radius); x++) {
       const cell = { x, y: depth - x };
@@ -128,8 +131,14 @@ function groundImages(revealed, radius, tile, origin, camera, viewport, version,
       const left = camera.x + origin.left + spot.left;
       const top = camera.y + origin.top + spot.top;
       let name = "fog";
-      if (revealed.has(keyOf(cell))) {
-        name = isCenterCell(cell) ? "plaza" : terrainAt(cell, version, seed);
+      const key = keyOf(cell);
+      if (revealed.has(key)) {
+        const bridge = city.roads?.[key] === "bridge";
+        name = isCenterCell(cell) ? "plaza" : bridge ? "water" : terrainAt(cell, city.terrainVersion, city.terrainSeed);
+        if (completedRoad(city, cell)) {
+          const route = `${bridge ? "bridge" : "road"}-${roadMask(city, cell)}`;
+          routes.push(image(`${PIXEL_ROOT}${route}.png`).absolute().left(left).top(top).w(tile.w).h(tile.h));
+        }
         if (name !== "plaza" && name !== "cliff") {
           const hash = Math.imul(x, 73856093) ^ Math.imul(cell.y, 19349663);
           name += `-${(hash >>> 0) % 3}`;
@@ -138,10 +147,10 @@ function groundImages(revealed, radius, tile, origin, camera, viewport, version,
         continue;
       }
       const lift = name === "cliff" ? tile.h / 2 : 0;
-      images.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top - lift).w(tile.w).h(tile.h + lift));
+      ground.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top - lift).w(tile.w).h(tile.h + lift));
     }
   }
-  return images;
+  return { ground, routes };
 }
 
 // ---- 向量路徑
@@ -182,7 +191,7 @@ function stroked(cells, tile, origin, dash) {
   return builder.build();
 }
 
-/** 將同一樣式的道路、橋或占地狀態合成一條覆蓋路徑。 */
+/** 將同一樣式的占地狀態合成一條覆蓋路徑。 */
 function filled(cells, tile, origin) {
   const builder = PathBuilder.fill();
   for (const spot of cells) builder.add_polygon(diamondPoints(spot, tile, origin)).close();

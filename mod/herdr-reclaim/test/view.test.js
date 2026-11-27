@@ -117,11 +117,8 @@ test("新城外框與道路", () => {
   const tiles = mapTiles(screen);
   expect(tiles).toHaveLength(81);
   const map = findById(screen, "map-view");
-  const roads = map.kids.find((node) => node.color?.token === "muted");
-  const roadCenters = roads.path.map((polygon) => {
-    const [x, y] = polygon[0];
-    return [x + roads.props.left, y + roads.props.top];
-  });
+  const roads = map.kids.filter((node) => node.tag === "image" && node.src.includes("/road-"));
+  const roadCenters = roads.map(({ props }) => [props.left + props.w / 2, props.top]);
   const expectedRoads = [];
   for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) {
     const tile = findById(map, `map-${x}-${y}`);
@@ -142,9 +139,9 @@ test("新城外框與道路", () => {
   expect(roadCenters.sort()).toEqual(expectedRoads.sort());
 });
 
-test("逐格圖徑與重繪", () => {
+test("逐格地形、道路與橋的圖徑與重繪", () => {
   const { town, cx, tree } = open();
-  town.town.shared = readSharedCity({ terrainVersion: 1 });
+  town.town.shared = readSharedCity({ terrainVersion: 1, roads: { "1,-2": "road", "2,-2": "bridge" } });
   resize(tree(), { width: 1600, height: 800 }, cx);
   const map = findById(tree(), "map-view");
   const images = map.kids.filter((el) => el.tag === "image");
@@ -152,12 +149,20 @@ test("逐格圖徑與重繪", () => {
   const { w, h, left, top } = findById(map, "map-0-0").props;
   const grass = new Set();
   const depths = [];
+  const routes = {
+    "0,-2": "road-6", "2,0": "road-8", "0,2": "road-1", "-2,0": "road-2",
+    "1,-2": "road-14", "2,-2": "bridge-8",
+  };
+  const firstRoute = images.findIndex((img) => /\/(?:road|bridge)-/.test(img.src));
+  expect(images.slice(firstRoute)).toHaveLength(Object.keys(routes).length);
   for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) {
     const r = Math.max(Math.abs(x), Math.abs(y));
-    const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : terrainAt({ x, y }, 1);
+    const route = routes[`${x},${y}`];
+    const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : route === "bridge-8" ? "water" : terrainAt({ x, y }, 1);
     const matches = images.filter(({ props }) => props.left === left + (x - y) * w / 2
       && props.top + props.h === top + (x + y) * h / 2 + h);
-    expect(matches).toHaveLength(1);
+    expect(matches.slice(1).map((img) => img.src)).toEqual(route ? [`${root}${route}.png`] : []);
+    if (route) expect(matches[1].props).toMatchObject({ w, h, left: matches[0].props.left, top: matches[0].props.top });
     const [img] = matches;
     expect(img.props.w).toBe(w);
     expect(img.props.h).toBe(kind === "cliff" ? h * 1.5 : h);
