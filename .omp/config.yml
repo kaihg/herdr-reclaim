@@ -1,0 +1,3 @@
+# herdr-reclaim 專案的 omp 設定（ADR 0007：建築點陣圖由 OpenAI 圖像模型生成，見 #48）。
+generate_image:
+  enabled: true
