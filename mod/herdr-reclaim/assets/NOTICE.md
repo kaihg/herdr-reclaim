@@ -13,7 +13,9 @@
 
 ## 生成工具的條款
 
-生成使用 OpenAI 的服務。依 [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use)（2026-01-01 生效版本）的「Ownership of content」：*As between you and OpenAI, and to the extent permitted by applicable law, you … own the Output. We hereby assign to you all our right, title, and interest, if any, in and to Output.* 也就是說，OpenAI 把它對輸出可能擁有的權利轉讓給使用者；但同一條款指出輸出可能不是唯一的，其他使用者可能得到相似的輸出。
+本批建物使用 ChatGPT Business。依 [OpenAI Services Agreement](https://openai.com/policies/services-agreement/)（2026-01-01 生效）§4.1：「As between Customer and OpenAI, to the extent permitted by applicable law, Customer: (a) retains all ownership rights in Input; and (b) owns all Output. OpenAI hereby assigns to Customer all OpenAI’s right, title, and interest, if any, in and to Output.」
+
+此處的 Customer 是簽約的工作區；本批使用的工作區屬於作者個人。在適用法律允許的範圍內，OpenAI 將其對輸出可能擁有的權利轉讓給該 Customer。
 
 這只說明作者與 OpenAI 之間的關係，不代表圖片一定有著作權，也不保證能對抗第三方。條款會更新，每批新圖請在 `SOURCES.md` 記錄當時適用的條款版本與方案。
 

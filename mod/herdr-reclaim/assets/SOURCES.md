@@ -10,28 +10,36 @@
 | `pixel/v1/{cliff,fog,plaza}.png` | 3 |
 | `pixel/v1/{road,bridge}-{0..15}.png` | 32 |
 
-## AI 生成
+## AI 建物原圖與腳本後處理
 
-每張圖片一列。AI 生成的圖沒有來源紀錄就不要放進 repo。
+路徑相對於 `assets/`。九張皆採用首輪原圖，未翻轉、未重生成。送出的原文為 `prompts/base.prompt.txt` 加上下列 `prompts/` 內建物檔的第二行起；兩檔版本皆為 `6bf2a971d3`。`build` 參數依序為檔名、占地寬、占地深。
 
-| 欄位 | 說明 |
-|---|---|
-| 檔案 | 相對於 `assets/` 的路徑 |
-| 日期 | 生成日期（YYYY-MM-DD） |
-| 工具／模型 | OpenAI 圖像模型（經 omp 的 `generate_image`）；填實際回傳的模型名稱 |
-| 方案 | 當時的帳號方案（Free／Plus／Pro／Team…） |
-| 條款版本 | 當時適用的 OpenAI Terms of Use 生效日 |
-| prompt | `prompts/` 下的建物檔及共用 base 版本，或實際送出的完整原文 |
-| 人工修改 | 預設「無」。作者不手動修改；調整是回頭下新 prompt，記在 prompt 檔裡 |
-| 備註 | 例如參考了哪張既有素材、為何重生成 |
+| 原圖 | 正式素材 | 日期 | 工具／模型 | 方案 | 條款版本 | prompt | 人工修改 | 後處理 |
+|---|---|---|---|---|---|---|---|---|
+| `raw/v1/house.webp` | `pixel/v1/house.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `house.prompt.txt` | 無 | `build house 2 1` |
+| `raw/v1/workshop.webp` | `pixel/v1/workshop.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `workshop.prompt.txt` | 無 | `build workshop 2 1` |
+| `raw/v1/lumberyard.webp` | `pixel/v1/lumberyard.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `lumberyard.prompt.txt` | 無 | `build lumberyard 2 2` |
+| `raw/v1/quarry.webp` | `pixel/v1/quarry.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `quarry.prompt.txt` | 無 | `build quarry 2 2` |
+| `raw/v1/market.webp` | `pixel/v1/market.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `market.prompt.txt` | 無 | `build market 2 2` |
+| `raw/v1/library.webp` | `pixel/v1/library.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `library.prompt.txt` | 無 | `build library 2 2` |
+| `raw/v1/mansion.webp` | `pixel/v1/mansion.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `mansion.prompt.txt` | 無 | `build mansion 2 2` |
+| `raw/v1/outpost.webp` | `pixel/v1/outpost.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `outpost.prompt.txt` | 無 | `build outpost 1 1` |
+| `raw/v1/town-center.webp` | `pixel/v1/town-center.png` | 2026-11-27 | generate_image / gpt-image-2-codex | ChatGPT Business | OpenAI Services Agreement 2026-01-01 | `town-center.prompt.txt` | 無 | `build town-center 3 3` |
 
-| 檔案 | 日期 | 工具／模型 | 方案 | 條款版本 | prompt | 人工修改 | 備註 |
-|---|---|---|---|---|---|---|---|
-| _（尚無圖片）_ | | | | | | | |
+### 在 repo 根目錄重建
 
-## 腳本後處理
+工具回傳帶透明度的 WebP。直接轉 RGBA PNG 會留下肉眼看不見的半透明背景像素，干擾牆腳定位。轉檔時先合成到 prompt 指定的純洋紅底，原圖不動。以下使用 Python 3、Pillow 11.3.0 與 [`building.js`](../../../tools/pixel-art/building.js) `6bf2a971d3`（含固定色盤）；定義後執行上表的 `build` 指令即可在暫存目錄取得 PNG。
 
-每張正式建物一列。原圖先存入 repo 並在「AI 生成」登錄，再記成品如何由該原圖重建；不以成品覆寫原圖。若需轉 PNG，也記轉檔指令。腳本與色盤都在 [`tools/pixel-art/building.js`](../../../tools/pixel-art/building.js)。
-
-| 輸出檔（相對 `assets/`） | 原圖（相對 `assets/`） | 腳本版本（commit） | 完整重建指令（含 `w h` 與翻轉選項） |
-|---|---|---|---|
+```sh
+assets=mod/herdr-reclaim/assets
+out=$(mktemp -d)
+build() {
+  python3 - "$assets/raw/v1/$1.webp" "$out/$1.input.png" <<'PY' || return 1
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGBA")
+Image.alpha_composite(Image.new("RGBA", im.size, "#ff00ff"), im).convert("RGB").save(sys.argv[2])
+PY
+  bun tools/pixel-art/building.js "$out/$1.input.png" "$out/$1.png" "$2" "$3"
+}
+```
