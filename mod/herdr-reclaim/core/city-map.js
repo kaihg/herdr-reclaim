@@ -81,6 +81,13 @@ export function revealedCells(city) {
 
 const covers = (cells, { x, y }) => (cells ?? []).some((cell) => cell.x === x && cell.y === y);
 
+/** 疏林格的樹是否留在地圖上。道路在通車時清樹，建築則在開工時清整片占地。 */
+export function scrubHasTrees(city, cell) {
+  return !completedRoad(city, cell)
+    && !city.buildings.some(building => covers(building.cells, cell))
+    && !city.queue.some(item => item.building !== "road" && isBuilding(item) && covers(item.cells, cell));
+}
+
 /**
  * 一格現在的地面（畫面用）：已完工建築的占地是 `building`，施工中的那一項是 `site`——植被與
  * 碎石在開工時讓位，所以工地看不到原本的疏林或碎石地；還在排隊、沒開工的預定地不動地面，

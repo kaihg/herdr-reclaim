@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { generate } from "../../../tools/pixel-art/generate.js";
 
-const variants = ["grass", "scrub", "rubble", "water"];
+const variants = ["grass", "scrub", "rubble", "water", "trees"];
 const paths = ["road", "bridge"];
 const masks = Array.from({ length: 16 }, (_, mask) => mask);
 const tiles = ["cliff", "plaza", "fog", ...variants.flatMap(k => [0,1,2].map(v => `${k}-${v}`)),
   ...paths.flatMap(k => masks.map(m => `${k}-${m}`))];
-const asset = name => new URL(`../assets/pixel/v1/${name}.png`, import.meta.url);
+const asset = name => new URL(`../assets/pixel/v2/${name}.png`, import.meta.url);
 
 // 產生器寫 RGBA8、無交錯、每列 filter 0。解開實際交付的 IDAT，不拿產生器的緩衝區當答案。
 function decode(name) {
@@ -32,7 +32,7 @@ function decode(name) {
 test("清單、尺寸與變體", () => {
   for (const name of tiles) {
     const {width, height} = decode(name);
-    expect([width, height]).toEqual([64, name === "cliff" ? 48 : 32]);
+    expect([width, height]).toEqual([64, name === "cliff" ? 48 : name.startsWith("trees-") ? 56 : 32]);
   }
   for (const kind of variants) {
     expect(new Set([0,1,2].map(v => readFileSync(asset(`${kind}-${v}`)).toString("hex"))).size).toBe(3);
@@ -70,7 +70,7 @@ function silhouette(name, x, y) {
 }
 
 test("輪廓只外擴一圈且複製鄰色", () => {
-  for (const name of tiles) {
+  for (const name of tiles.filter(name => !name.startsWith("trees-"))) {
     const {width, height, pixel} = decode(name);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const color = pixel(x,y);
@@ -82,6 +82,39 @@ test("輪廓只外擴一圈且複製鄰色", () => {
         else expect(color & 255).toBe(0);
       }
     }
+  }
+});
+
+test("樹根與石塊落在菱形內", () => {
+  for (let v = 0; v < 3; v++) {
+    const trees = decode(`trees-${v}`), rubble = decode(`rubble-${v}`);
+    const roots = [];
+    let crownTop = trees.height, lastTrunk = -2, root, stonePixels = 0;
+    for (let x = 0; x < 64; x++) {
+      for (let y = 0; y < trees.height; y++) {
+        const p = trees.pixel(x,y);
+        if (!p) continue;
+        const r = p >>> 24, g = p >>> 16 & 255, b = p >>> 8 & 255;
+        if (g > r && g > b && (p & 255) === 255) crownTop = Math.min(crownTop, y);
+        if (r > g && g > b) { // 每棵獨立的褐色樹幹，取最低的像素作為落地點。
+          if (x > lastTrunk + 1) roots.push(root = { x, y });
+          if (y > root.y) Object.assign(root, { x, y });
+          lastTrunk = x;
+        }
+      }
+      for (let y = 0; y < 32; y++) {
+        const p = rubble.pixel(x,y);
+        // 灰石的綠值不低於紅值，和褐土分開；石頭本身不能靠外擴裁切。
+        if (p && (p >>> 16 & 255) >= (p >>> 24)) {
+          stonePixels++;
+          expect(diamond(x,y)).toBe(true);
+        }
+      }
+    }
+    expect(stonePixels).toBeGreaterThan(0);
+    expect(24 - crownTop).toBeWithin(20, 24);
+    expect([2, 3]).toContain(roots.length);
+    for (const { x, y } of roots) expect(diamond(x, y - 24)).toBe(true);
   }
 });
 

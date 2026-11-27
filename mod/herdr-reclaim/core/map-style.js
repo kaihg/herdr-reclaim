@@ -1,7 +1,7 @@
 // 共用城市地圖每一格的樣式（#25–#27）：純資料，不碰 gpui，也不改任何數值。
 //
 // 地面、道路與橋由點陣圖呈現。工地等覆蓋色與框線各依樣式合併成路徑；
-// 預覽逐格畫，完工建築與峭壁則依占地前緣排序。
+// 預覽逐格畫，建物、樹木與峭壁則依占地前緣排序。
 //
 // 顏色只給 token（主題色名），由畫面換成實際顏色；所以這一支可以在 bun 下直接測。
 import { groundAt, TERRAIN } from "./city-map.js";
@@ -15,8 +15,8 @@ const slash = (token, width, gap) => ({ kind: "slash", token, width, gap });
 const compareDepth = (a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x;
 export const frontCell = (cells) => cells.reduce((a, b) => compareDepth(a, b) < 0 ? b : a);
 
-export function sceneryInOrder(cliffs, center, buildings) {
-  return cliffs.concat(center, buildings).sort((a, b) => compareDepth(a.front, b.front));
+export function sceneryInOrder(terrainObjects, center, buildings) {
+  return terrainObjects.concat(center, buildings).sort((a, b) => compareDepth(a.front, b.front));
 }
 
 /**

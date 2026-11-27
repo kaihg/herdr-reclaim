@@ -4,7 +4,7 @@
 // 東西之後狀態怎麼變、pane 變窄時欄寬怎麼算」。這三件都在這個檔案裡，不需要視窗、螢幕或
 // 指標事件。
 import { describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { footprintCells, terrainAt } from "../core/city-map.js";
 import { selectionOf } from "../core/selection.js";
@@ -152,29 +152,35 @@ test("新城外框與道路", () => {
 
 test("逐格地形、道路與橋的圖徑與重繪", () => {
   const { town, cx, tree } = open();
-  town.town.shared = readSharedCity({ terrainVersion: 1, roads: { "1,-2": "road", "2,-2": "bridge" } });
+  town.town.shared = readSharedCity({ terrainVersion: 1, roads: { "1,-2": "road", "-2,-2": "road", "-2,-3": "bridge" } });
   resize(tree(), { width: 1600, height: 800 }, cx);
   const map = findById(tree(), "map-view");
   const images = map.kids.filter((el) => el.tag === "image");
-  const root = "mods/herdr-reclaim/assets/pixel/v1/";
+  const root = "mods/herdr-reclaim/assets/pixel/v2/";
+  for (const src of new Set(images.map(img => img.src))) {
+    expect(src.startsWith(root)).toBe(true);
+    expect(existsSync(new URL(`../${src.slice("mods/herdr-reclaim/".length)}`, import.meta.url))).toBe(true);
+  }
   const { w, h, left, top } = findById(map, "map-0-0").props;
   const grass = new Set();
   const depths = [];
   const routes = {
     "0,-2": "road-6", "2,0": "road-8", "0,2": "road-1", "-2,0": "road-2",
-    "1,-2": "road-14", "2,-2": "bridge-8",
+    "1,-2": "road-12", "-2,-2": "road-1", "-2,-3": "bridge-4",
   };
   const firstRoute = images.findIndex((img) => /\/(?:road|bridge)-/.test(img.src));
   const afterRoutes = firstRoute + Object.keys(routes).length;
   expect(images.slice(firstRoute, afterRoutes).every(img => /\/(?:road|bridge)-/.test(img.src))).toBe(true);
-  expect(images.slice(afterRoutes).every(img => /\/(?:cliff|town-center)\.png$/.test(img.src))).toBe(true);
+  expect(images.slice(afterRoutes).every(img => /\/(?:cliff|trees-[0-2]|town-center)\.png$/.test(img.src))).toBe(true);
   for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) {
     const r = Math.max(Math.abs(x), Math.abs(y));
     const route = routes[`${x},${y}`];
-    const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : route === "bridge-8" ? "water" : terrainAt({ x, y }, 1);
+    const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : terrainAt({ x, y }, 1);
     const matches = images.filter(({ props }) => props.w === w && props.left === left + (x - y) * w / 2
       && props.top + props.h === top + (x + y) * h / 2 + h);
-    expect(matches.slice(1).map((img) => img.src)).toEqual(route ? [`${root}${route}.png`] : []);
+    const overlay = route ? `${root}${route}.png` : kind === "scrub" ? matches[0].src.replace("/scrub-", "/trees-") : null;
+    expect(matches.slice(1).map((img) => img.src)).toEqual(overlay ? [overlay] : []);
+    if (!route && kind === "scrub") expect(matches[1].props.h).toBeCloseTo(h * 56 / 32);
     if (route) expect(matches[1].props).toMatchObject({ w, h, left: matches[0].props.left, top: matches[0].props.top });
     const [img] = matches;
     expect(img.props.w).toBe(w);
@@ -189,6 +195,30 @@ test("逐格地形、道路與橋的圖徑與重繪", () => {
   expect(depths).toEqual([...depths].sort((a, b) => a - b));
   expect(findById(tree(), "map-view").kids.filter((el) => el.tag === "image").map((el) => el.src))
     .toEqual(images.map((el) => el.src));
+});
+
+test("疏林清樹與前緣排序", () => {
+  const grove = { x: 1, y: -3 };
+  const lot = { building: "house", cells: [{ x: 0, y: -3 }, grove] };
+  const scene = (changes = {}) => findById(sharedMapView({
+    revealed: new Set(["1,-3", "4,-2", "0,-3", "-3,-3"]), radius: 4, terrainVersion: 1,
+    buildings: [{ building: "outpost", cells: [{ x: -3, y: -3 }] }],
+    tile: { w: 64, h: 32 }, camera: { x: 0, y: 0 }, theme: {}, ...changes,
+  }), "map-view").kids.filter(el => el.tag === "image").map(el => el.src.split("/").pop());
+  const names = scene();
+  const soil = names.find(name => name.startsWith("scrub-"));
+  const tree = soil.replace("scrub-", "trees-");
+  expect(names.filter(n => [soil, "outpost.png", tree, "town-center.png", "cliff.png"].includes(n)))
+    .toEqual([soil, "outpost.png", tree, "town-center.png", "cliff.png"]);
+  for (const changes of [
+    { roads: { "1,-3": "road" } }, { roads: { "1,-3": "bridge" } },
+    { buildings: [lot] }, { queue: [{ ...lot, stage: "building", startedUnit: 0 }] },
+  ]) {
+    const occupied = scene(changes);
+    expect(occupied).toContain(soil);
+    expect(occupied).not.toContain(tree);
+  }
+  for (const building of ["house", "road"]) expect(scene({ queue: [{ ...lot, building, stage: "queued" }] })).toContain(tree);
 });
 
 test("地面、操作與點擊的遮擋順序", () => {
@@ -236,7 +266,7 @@ test("全城建物圖徑與前角", async () => {
     const map = findById(tree(), "map-view");
     const center = { building: "town-center", x: -1, y: -1, w: 3, h: 3 };
     for (const { building, x, y, w, h } of [...buildings, center]) {
-      const file = `assets/pixel/v1/${building}.png`;
+      const file = `assets/pixel/v2/${building}.png`;
       const sprites = map.kids.filter(node => node.src === `mods/herdr-reclaim/${file}`);
       expect(sprites).toHaveLength(1);
       const [img] = sprites;
@@ -248,7 +278,7 @@ test("全城建物圖徑與前角", async () => {
       expect(img.props.top + img.props.h).toBeCloseTo(front.top + front.h);
       expect(img.handlers).toEqual({});
     }
-    const hall = map.kids.find(node => node.src === "mods/herdr-reclaim/assets/pixel/v1/town-center.png");
+    const hall = map.kids.find(node => node.src === "mods/herdr-reclaim/assets/pixel/v2/town-center.png");
     const label = map.kids.find(node => node.kids.includes("城鎮中心"));
     expect(label.props.top).toBeCloseTo(hall.props.top + hall.props.h);
     // 屋頂後方的 (-2,-2) 不在廣場內；同一個畫面位置仍選到它的地面菱形。
@@ -269,7 +299,7 @@ test("未知建築仍可看圖與點選", () => {
   const cell = { x: 3, y: 1 };
   town.town.shared = readSharedCity({ buildings: [{ ...cell, building: "castle", label: "古堡", cells: [cell] }] });
   const map = findById(tree(), "map-view");
-  expect(map.kids.filter(el => el.src === "mods/herdr-reclaim/assets/pixel/v1/house.png")).toHaveLength(1);
+  expect(map.kids.filter(el => el.src === "mods/herdr-reclaim/assets/pixel/v2/house.png")).toHaveLength(1);
   town.pickSite(3, 1, cx);
   expect(text(findById(tree(), "detail"))).toContain("古堡|用途|用途不明");
 });

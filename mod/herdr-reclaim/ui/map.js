@@ -12,12 +12,12 @@
 // 地面按 x+y 由後往前畫；視野外的霧格不建圖元。向量格線只快取幾何，不含相機位置。
 import { Background, PathBuilder, div, image } from "gpui-kit";
 
-import { completedRoad, roadMask, terrainAt } from "../core/city-map.js";
+import { completedRoad, roadMask, scrubHasTrees, terrainAt } from "../core/city-map.js";
 import { CENTER_CELLS, MAP_RADIUS, TILE, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
 import { frontCell, mapCells, sceneryInOrder } from "../core/map-style.js";
 import { buildingSprite, sprites } from "./assets.js";
 
-const PIXEL_ROOT = "mods/herdr-reclaim/assets/pixel/v1/";
+const PIXEL_ROOT = "mods/herdr-reclaim/assets/pixel/v2/";
 const LABEL_SIZE = 10; // 邏輯字級固定，不隨地面縮放。
 let gridCache = { key: null, outline: null };
 const centerFront = frontCell(CENTER_CELLS);
@@ -34,8 +34,8 @@ export function sharedMapView({
 }) {
   const origin = originInContent(radius, tile);
   const outline = gridOutline(radius, tile);
-  const city = { terrainVersion, terrainSeed, roadArmLength, roads };
-  const layout = mapCells({ revealed, queue, buildings, ...city, legal, preview, selected, radius });
+  const city = { terrainVersion, terrainSeed, roadArmLength, roads, buildings, queue };
+  const layout = mapCells({ revealed, ...city, legal, preview, selected, radius });
   const marks = layout.marks.map((mark) => {
     // 預覽：可以放是完成色、不能放是阻擋色。
     const color = t[mark.blocked ? "blocked" : mark.bridge ? "ansi4" : "done"];
@@ -69,11 +69,11 @@ export function sharedMapView({
       ]));
   }
   const size = contentSize(radius, tile);
-  const { ground, routes, cliffs } = tileImages(revealed, radius, tile, origin, camera, viewport, city);
+  const { ground, routes, terrainObjects } = tileImages(revealed, radius, tile, origin, camera, viewport, city);
   const completed = buildings.filter(b => b.cells.length).map(b => ({
     front: frontCell(b.cells), sprite: buildingSprite(b.building), building: b,
   }));
-  const objects = sceneryInOrder(cliffs, { front: centerFront, sprite: "town-center" }, completed);
+  const objects = sceneryInOrder(terrainObjects, { front: centerFront, sprite: "town-center" }, completed);
   const paths = { ground: [], overlay: [] };
   for (const { layer, cells, ...style } of layout.fills) {
     paths[layer].push(fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera));
@@ -148,9 +148,9 @@ export function sharedMapView({
     .child(div().id("map-view").relative().size_full().children(children));
 }
 
-/** 同一座標固定採用同一變體；峭壁留給立體物層，未知格不查地形。 */
+/** 同一座標固定採用同一變體；樹木與峭壁留給立體物層，未知格不查地形。 */
 function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
-  const ground = [], routes = [], cliffs = [];
+  const ground = [], routes = [], terrainObjects = [];
   for (let depth = -2 * radius; depth <= 2 * radius; depth++) {
     for (let x = Math.max(-radius, depth - radius); x <= Math.min(radius, depth + radius); x++) {
       const cell = { x, y: depth - x };
@@ -161,18 +161,22 @@ function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
       const key = keyOf(cell);
       if (revealed.has(key)) {
         const bridge = city.roads?.[key] === "bridge";
-        name = isCenterCell(cell) ? "plaza" : bridge ? "water" : terrainAt(cell, city.terrainVersion, city.terrainSeed);
+        name = isCenterCell(cell) ? "plaza" : terrainAt(cell, city.terrainVersion, city.terrainSeed);
         if (completedRoad(city, cell)) {
           const route = `${bridge ? "bridge" : "road"}-${roadMask(city, cell)}`;
           routes.push(image(`${PIXEL_ROOT}${route}.png`).absolute().left(left).top(top).w(tile.w).h(tile.h));
         }
         if (name === "cliff") {
-          cliffs.push({ front: cell, sprite: name });
+          terrainObjects.push({ front: cell, sprite: name });
           continue;
         }
         if (name !== "plaza") {
           const hash = Math.imul(x, 73856093) ^ Math.imul(cell.y, 19349663);
-          name += `-${(hash >>> 0) % 3}`;
+          const variant = (hash >>> 0) % 3;
+          if (name === "scrub" && scrubHasTrees(city, cell)) {
+            terrainObjects.push({ front: cell, sprite: `trees-${variant}` });
+          }
+          name += `-${variant}`;
         }
       } else if (viewport && (left + tile.w <= 0 || top + tile.h <= 0 || left >= viewport.width || top >= viewport.height)) {
         continue;
@@ -180,7 +184,7 @@ function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
       ground.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top).w(tile.w).h(tile.h));
     }
   }
-  return { ground, routes, cliffs };
+  return { ground, routes, terrainObjects };
 }
 
 // ---- 向量路徑
