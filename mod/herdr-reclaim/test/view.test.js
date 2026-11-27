@@ -4,11 +4,12 @@
 // 東西之後狀態怎麼變、pane 變窄時欄寬怎麼算」。這三件都在這個檔案裡，不需要視窗、螢幕或
 // 指標事件。
 import { describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
-import { terrainAt } from "../core/city-map.js";
+import { footprintCells, terrainAt } from "../core/city-map.js";
 import { selectionOf } from "../core/selection.js";
 import { SHARED_CITY_ID, readSharedCity } from "../core/shared-city.js";
-import { RULES_VERSION } from "../core/rules.js";
+import { CITY_BUILDINGS, RULES_VERSION } from "../core/rules.js";
 import { createFileIo } from "./fs-io.js";
 import {
   findByText, findById, installHost, makeCx, mapTiles, resize, text, texts, waitFor,
@@ -154,12 +155,14 @@ test("逐格地形、道路與橋的圖徑與重繪", () => {
     "1,-2": "road-14", "2,-2": "bridge-8",
   };
   const firstRoute = images.findIndex((img) => /\/(?:road|bridge)-/.test(img.src));
-  expect(images.slice(firstRoute)).toHaveLength(Object.keys(routes).length);
+  const afterRoutes = firstRoute + Object.keys(routes).length;
+  expect(images.slice(firstRoute, afterRoutes).every(img => /\/(?:road|bridge)-/.test(img.src))).toBe(true);
+  expect(images.slice(afterRoutes).every(img => /\/(?:cliff|town-center)\.png$/.test(img.src))).toBe(true);
   for (let x = -5; x <= 5; x++) for (let y = -5; y <= 5; y++) {
     const r = Math.max(Math.abs(x), Math.abs(y));
     const route = routes[`${x},${y}`];
     const kind = r > 4 ? "fog" : r <= 1 ? "plaza" : route === "bridge-8" ? "water" : terrainAt({ x, y }, 1);
-    const matches = images.filter(({ props }) => props.left === left + (x - y) * w / 2
+    const matches = images.filter(({ props }) => props.w === w && props.left === left + (x - y) * w / 2
       && props.top + props.h === top + (x + y) * h / 2 + h);
     expect(matches.slice(1).map((img) => img.src)).toEqual(route ? [`${root}${route}.png`] : []);
     if (route) expect(matches[1].props).toMatchObject({ w, h, left: matches[0].props.left, top: matches[0].props.top });
@@ -169,12 +172,66 @@ test("逐格地形、道路與橋的圖徑與重繪", () => {
     if (["cliff", "fog", "plaza"].includes(kind)) expect(img.src).toBe(`${root}${kind}.png`);
     else expect([0, 1, 2].map((i) => `${root}${kind}-${i}.png`)).toContain(img.src);
     if (kind === "grass") grass.add(img.src);
-    depths[images.indexOf(img)] = x + y;
+    if (kind === "cliff") expect(images.indexOf(img)).toBeGreaterThanOrEqual(afterRoutes);
+    else depths[images.indexOf(img)] = x + y;
   }
   expect(grass.size).toBe(3);
   expect(depths).toEqual([...depths].sort((a, b) => a - b));
   expect(findById(tree(), "map-view").kids.filter((el) => el.tag === "image").map((el) => el.src))
     .toEqual(images.map((el) => el.src));
+});
+
+test("全城建物圖徑與前角", async () => {
+  const zoom = 1.2;
+  const settings = spyOn(await import("herdr"), "settings").mockReturnValue({ zoom });
+  try {
+    const { town, cx, tree } = open();
+    const sites = { house: [-4, 2], workshop: [2, -3], lumberyard: [-4, -4], quarry: [2, 2],
+      market: [-2, -4], library: [0, 3], mansion: [-4, -1], outpost: [4, -1] };
+    const buildings = Object.entries(sites).map(([building, [x, y]]) => {
+      const { label, footprint } = CITY_BUILDINGS[building];
+      return { building, label, x, y, ...footprint, cells: footprintCells(building, { x, y }) };
+    });
+    town.town.shared = readSharedCity({ terrainVersion: 1, buildings });
+    const map = findById(tree(), "map-view");
+    const center = { building: "town-center", x: -1, y: -1, w: 3, h: 3 };
+    for (const { building, x, y, w, h } of [...buildings, center]) {
+      const file = `assets/pixel/v1/${building}.png`;
+      const sprites = map.kids.filter(node => node.src === `mods/herdr-reclaim/${file}`);
+      expect(sprites).toHaveLength(1);
+      const [img] = sprites;
+      const png = readFileSync(new URL(`../${file}`, import.meta.url));
+      expect(img.props.w).toBeCloseTo(png.readUInt32BE(16) / zoom);
+      expect(img.props.h).toBeCloseTo(png.readUInt32BE(20) / zoom);
+      const front = findById(map, `map-${x + w - 1}-${y + h - 1}`).props;
+      expect(img.props.left + w * 32 / zoom).toBeCloseTo(front.left + front.w / 2);
+      expect(img.props.top + img.props.h).toBeCloseTo(front.top + front.h);
+      expect(img.handlers).toEqual({});
+    }
+    const hall = map.kids.find(node => node.src === "mods/herdr-reclaim/assets/pixel/v1/town-center.png");
+    const label = map.kids.find(node => node.kids.includes("城鎮中心"));
+    expect(label.props.top).toBeCloseTo(hall.props.top + hall.props.h);
+    // 屋頂後方的 (-2,-2) 不在廣場內；同一個畫面位置仍選到它的地面菱形。
+    const back = findById(map, "map--2--2");
+    const { left, top, w, h } = back.props;
+    expect(left + w / 2).toBeWithin(hall.props.left, hall.props.left + hall.props.w);
+    expect(top + h / 2).toBeWithin(hall.props.top, hall.props.top + hall.props.h);
+    expect(map.kids.indexOf(back)).toBeGreaterThan(map.kids.indexOf(hall));
+    back.handlers.mouseDown.left({ local_position: { x: w / 2, y: h / 2 }, bounds: { width: w } }, cx);
+    expect(town.selection).toMatchObject({ x: -2, y: -2 });
+  } finally {
+    settings.mockRestore();
+  }
+});
+
+test("未知建築仍可看圖與點選", () => {
+  const { town, cx, tree } = open();
+  const cell = { x: 3, y: 1 };
+  town.town.shared = readSharedCity({ buildings: [{ ...cell, building: "castle", label: "古堡", cells: [cell] }] });
+  const map = findById(tree(), "map-view");
+  expect(map.kids.filter(el => el.src === "mods/herdr-reclaim/assets/pixel/v1/house.png")).toHaveLength(1);
+  town.pickSite(3, 1, cx);
+  expect(text(findById(tree(), "detail"))).toContain("古堡|用途|用途不明");
 });
 
 test("縮放、字級與相機命中", async () => {

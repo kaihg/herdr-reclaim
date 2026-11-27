@@ -13,13 +13,14 @@
 import { Background, PathBuilder, div, image } from "gpui-kit";
 
 import { completedRoad, roadMask, terrainAt } from "../core/city-map.js";
-import { CENTER, CENTER_CELLS, MAP_RADIUS, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
-import { mapCells } from "../core/map-style.js";
-import { buildingOf, buildingPolygons } from "./assets.js";
+import { CENTER_CELLS, MAP_RADIUS, TILE, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
+import { frontCell, mapCells, sceneryInOrder } from "../core/map-style.js";
+import { buildingSprite, sprites } from "./assets.js";
 
 const PIXEL_ROOT = "mods/herdr-reclaim/assets/pixel/v1/";
 const LABEL_SIZE = 10; // 邏輯字級固定，不隨地面縮放。
 let gridCache = { key: null, outline: null };
+const centerFront = frontCell(CENTER_CELLS);
 
 /** 樣式 → gpui 的背景。 */
 const paintOf = (style, t) => (style.kind === "slash"
@@ -35,14 +36,10 @@ export function sharedMapView({
   const outline = gridOutline(radius, tile);
   const city = { terrainVersion, terrainSeed, roadArmLength, roads };
   const layout = mapCells({ revealed, queue, buildings, ...city, legal, preview, selected, radius });
-  const spotOf = (cell) => projectTile(cell, tile);
   const marks = layout.marks.map((mark) => {
-    if (mark.kind === "building") {
-      return buildingMarkAt(buildingOf({ building: mark.recipe }), tile, t.done, mark.spot, origin, camera);
-    }
     // 預覽：可以放是完成色、不能放是阻擋色。
     const color = t[mark.blocked ? "blocked" : mark.bridge ? "ansi4" : "done"];
-    const spot = spotOf(mark.spot);
+    const spot = projectTile(mark.spot, tile);
     return div()
       .id(`preview-${mark.spot.x}-${mark.spot.y}`)
       .absolute()
@@ -73,10 +70,24 @@ export function sharedMapView({
       ]));
   }
   const size = contentSize(radius, tile);
-  const { ground, routes } = tileImages(revealed, radius, tile, origin, camera, viewport, city);
+  const { ground, routes, cliffs } = tileImages(revealed, radius, tile, origin, camera, viewport, city);
+  const completed = buildings.filter(b => b.cells.length).map(b => ({
+    front: frontCell(b.cells), sprite: buildingSprite(b.building), building: b,
+  }));
+  const objects = sceneryInOrder(cliffs, { front: centerFront, sprite: "town-center" }, completed);
   const children = [
     ...ground,
     ...routes,
+    ...objects.map(({ front, sprite }) => {
+      const [w, h, height] = sprites[sprite];
+      const scale = tile.w / TILE.w;
+      const spot = projectTile(front, tile);
+      // 圖片的 (w×32, height) 貼齊最前一格底端，不是圖片底邊的中點。
+      return image(`${PIXEL_ROOT}${sprite}.png`).absolute()
+        .left(camera.x + origin.left + spot.left + (1 - w) * tile.w / 2)
+        .top(camera.y + origin.top + spot.top + tile.h - height * scale)
+        .w((w + h) * tile.w / 2).h(height * scale);
+    }),
     ...layout.fills.map(({ cells, ...style }) => fullPath(filled(cells, tile, origin), paintOf(style, t), size, camera)),
     fullPath(outline, t.border, size, camera),
     ...layout.outlines.map(({ token, dash, cells }) => fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera)),
@@ -91,20 +102,23 @@ export function sharedMapView({
     ...click,
     ...veil,
   ];
-  // 預定地／工地與完工建築的標籤掛在錨點那一格（沒有事件，不擋點擊）。
-  const label = (anchor, text, color) => {
+  // 完工標籤放在占地前角下方、獨立於屋頂；施工與排隊維持原位。
+  const label = (anchor, text, color, atFront = false) => {
     const spot = projectTile(anchor, tile);
     return div()
       .absolute()
       .left(Math.max(0, Math.min(camera.x + origin.left + spot.left - tile.w / 2, (viewport?.width ?? size.width) - tile.w * 2)))
-      .top(camera.y + origin.top + spot.top + Math.round(tile.h * 0.6))
+      .top(camera.y + origin.top + spot.top + (atFront ? tile.h : Math.round(tile.h * 0.6)))
       .w(tile.w * 2)
       .text_center()
       .text_size(LABEL_SIZE)
       .text_color(color)
       .child(text);
   };
-  for (const b of buildings) children.push(label(b, b.understaffed ? `${b.label}・缺人` : b.label, b.understaffed ? t.blocked : t.done));
+  children.push(label(centerFront, "城鎮中心", t.accent, true));
+  for (const { front, building: b } of completed) {
+    children.push(label(front, b.understaffed ? `${b.label}・缺人` : b.label, b.understaffed ? t.blocked : t.done, true));
+  }
   for (const item of queue) {
     if (!item.cells?.length) continue; // 升市鎮不占地。
     children.push(item.stage === "building"
@@ -121,9 +135,9 @@ export function sharedMapView({
     .child(div().id("map-view").relative().size_full().children(children));
 }
 
-/** 同一座標固定採用同一變體；未知格不查地形。峭壁比一格高一半，底部仍貼齊地面。 */
+/** 同一座標固定採用同一變體；峭壁留給立體物層，未知格不查地形。 */
 function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
-  const ground = [], routes = [];
+  const ground = [], routes = [], cliffs = [];
   for (let depth = -2 * radius; depth <= 2 * radius; depth++) {
     for (let x = Math.max(-radius, depth - radius); x <= Math.min(radius, depth + radius); x++) {
       const cell = { x, y: depth - x };
@@ -139,18 +153,21 @@ function tileImages(revealed, radius, tile, origin, camera, viewport, city) {
           const route = `${bridge ? "bridge" : "road"}-${roadMask(city, cell)}`;
           routes.push(image(`${PIXEL_ROOT}${route}.png`).absolute().left(left).top(top).w(tile.w).h(tile.h));
         }
-        if (name !== "plaza" && name !== "cliff") {
+        if (name === "cliff") {
+          cliffs.push({ front: cell, sprite: name });
+          continue;
+        }
+        if (name !== "plaza") {
           const hash = Math.imul(x, 73856093) ^ Math.imul(cell.y, 19349663);
           name += `-${(hash >>> 0) % 3}`;
         }
       } else if (viewport && (left + tile.w <= 0 || top + tile.h <= 0 || left >= viewport.width || top >= viewport.height)) {
         continue;
       }
-      const lift = name === "cliff" ? tile.h / 2 : 0;
-      ground.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top - lift).w(tile.w).h(tile.h + lift));
+      ground.push(image(`${PIXEL_ROOT}${name}.png`).absolute().left(left).top(top).w(tile.w).h(tile.h));
     }
   }
-  return { ground, routes };
+  return { ground, routes, cliffs };
 }
 
 // ---- 向量路徑
@@ -203,7 +220,7 @@ function fullPath(path, color, size, camera) {
   return window.paint_path(path, color).absolute().left(camera.x).top(camera.y).w(size.width).h(size.height);
 }
 
-/** 一格方框內的路徑（百分比座標的 mock 圖形用）。 */
+/** 一格方框內的向量標示。 */
 function tilePath(path, color, tile) {
   return window.paint_path(path, color).absolute().left(0).top(0).w(tile.w).h(tile.h);
 }
@@ -215,14 +232,6 @@ function localDiamond(tile) {
 
 function fillPath(points) {
   return PathBuilder.fill().add_polygon(points).close().build();
-}
-
-/**
- * mock 圖形（建築）的座標是格子方框的百分比（assets.js），但路徑吃的是像素：
- * 沒換算時 50 就是 50 px，圖形會比格子大、跑到菱形外面。
- */
-function percentToBox(points, tile) {
-  return points.map(([x, y]) => [(x * tile.w) / 100, (y * tile.h) / 100]);
 }
 
 /**
@@ -251,7 +260,7 @@ function cellBox(cell, tile, origin, radius, onPick, camera) {
 /** 每格只描與中心以外的土地相接的邊；東西南北四個角各有兩條外框。 */
 function centerBlock(t, tile, origin, radius, onPick, camera) {
   const points = localDiamond(tile);
-  const cells = CENTER_CELLS.map((spot) => {
+  return CENTER_CELLS.map((spot) => {
     const box = cellBox(spot, tile, origin, radius, onPick, camera)
       .child(tilePath(PathBuilder.stroke(1).add_polygon(points).close().build(), t.muted, tile));
     neighbors(spot).forEach((neighbor, i) => {
@@ -261,44 +270,4 @@ function centerBlock(t, tile, origin, radius, onPick, camera) {
     });
     return box;
   });
-  const anchor = projectTile(CENTER, tile);
-  const label = div()
-    .absolute()
-    .left(camera.x + origin.left + anchor.left)
-    .top(camera.y + origin.top + anchor.top + (tile.h - LABEL_SIZE) / 2)
-    .w(tile.w)
-    .text_center()
-    .text_size(LABEL_SIZE + 1)
-    .font_semibold()
-    .text_color(t.accent)
-    .child("城鎮中心");
-  return [...cells, label];
-}
-
-/** 建築 mock：牆＋屋頂（屋頂與牆用完成色）。沒有事件，所以不擋點擊。 */
-function buildingMark(mock, tile, color) {
-  if (!mock) return null;
-  const { roof, body } = buildingPolygons(mock);
-  const layers = [
-    tilePath(fillPath(percentToBox(body, tile)), Background.solid(color).opacity(0.55), tile),
-  ];
-  if (mock.roof) {
-    layers.push(tilePath(fillPath(percentToBox(roof, tile)), color, tile));
-  } else {
-    // 沒有屋頂的種類（哨站）：用上緣一條亮線表示。
-    layers.push(tilePath(fillPath(percentToBox([[24, mock.eave], [76, mock.eave], [76, mock.top], [24, mock.top]], tile)), color, tile));
-  }
-  return div().absolute().left(0).top(0).w(tile.w).h(tile.h).children(layers);
-}
-
-/** 完工建築的 mark 定位在自己的格子上（內容座標）。 */
-function buildingMarkAt(mock, tile, color, spot, origin, camera) {
-  const projected = projectTile(spot, tile);
-  return div()
-    .absolute()
-    .left(camera.x + origin.left + projected.left)
-    .top(camera.y + origin.top + projected.top)
-    .w(tile.w)
-    .h(tile.h)
-    .child(buildingMark(mock, tile, color));
 }

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { footprintCells, legalSites, revealedCells, siteCheck } from "../core/city-map.js";
-import { mapCells } from "../core/map-style.js";
+import { frontCell, mapCells, sceneryInOrder } from "../core/map-style.js";
 
 const RADIUS = 6;
 const PLAN = {
@@ -15,6 +15,19 @@ const CITY = { queue: [PLAN], buildings: [MARKET] };
 const REVEALED = revealedCells(CITY);
 
 const bucketOf = (layout, key, spotKey) => layout[key].find((bucket) => bucket.cells.some((cell) => `${cell.x},${cell.y}` === spotKey));
+
+test("立體物前緣排序", () => {
+  const object = (type, x, y) => ({
+    sprite: type, front: frontCell(footprintCells(type, { x, y }).reverse()),
+  });
+  const market = object("market", 0, 0);   // 2×2 最前格 (1,1)
+  const house = object("house", -1, 2);    // 2×1 最前格 (0,2)，同深度但在市場後
+  const outpost = object("outpost", 0, 3); // 緊鄰民居的前一格
+  const cliff = { sprite: "cliff", front: { x: 0, y: 4 } };
+  const center = { sprite: "town-center", front: { x: -3, y: -3 } };
+  expect(sceneryInOrder([cliff], center, [outpost, market, house]))
+    .toEqual([center, house, market, outpost, cliff]);
+});
 
 describe("地圖樣式（mapCells）", () => {
   test("所有已揭開格都有點擊區與框線，迷霧沒有覆蓋色", () => {
@@ -46,12 +59,14 @@ describe("地圖樣式（mapCells）", () => {
     expect(bucketOf(layout, "fills", "3,1")).toMatchObject({ kind: "slash", token: "working" });
   });
 
-  test("預定地是強調色虛線、不在地形桶；完成建築是完成色並各自帶一個記號", () => {
+  test("預定地是強調色虛線、完工建築整片占地用完成色", () => {
     const layout = mapCells({ ...CITY, revealed: REVEALED, radius: RADIUS });
     const planFill = bucketOf(layout, "fills", "4,1");
     expect(planFill).toMatchObject({ kind: "solid", token: "accent", opacity: 0.22 });
     expect(bucketOf(layout, "outlines", "4,1")).toMatchObject({ token: "accent", dash: [4, 3] });
-    expect(layout.marks.filter((mark) => mark.kind === "building").map((mark) => mark.recipe)).toEqual(["market", "market", "market", "market"]);
+    for (const { x, y } of MARKET.cells) {
+      expect(bucketOf(layout, "outlines", `${x},${y}`)).toMatchObject({ token: "done", dash: null });
+    }
   });
 
   test("施工中（已開工）的預定地畫成工地斜線，不是預定地虛線", () => {
@@ -75,7 +90,7 @@ describe("地圖樣式（mapCells）", () => {
     });
     expect(bucketOf(layout, "outlines", `${anchor.x},${anchor.y}`)).toMatchObject({ token: "accent", dash: [2, 4] });
     expect(bucketOf(layout, "outlines", "0,2")).toMatchObject({ token: "accent", dash: null });
-    const previewCells = layout.marks.filter((mark) => mark.kind === "preview");
+    const previewCells = layout.marks;
     expect(previewCells.map((mark) => `${mark.spot.x},${mark.spot.y}`).sort()).toEqual(["2,2", "2,3", "3,2", "3,3"]);
     for (const mark of previewCells) {
       expect(bucketOf(layout, "fills", `${mark.spot.x},${mark.spot.y}`)).toBeUndefined();

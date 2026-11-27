@@ -818,7 +818,7 @@ export default class Town extends View {
       div().text_size(14).font_semibold().child(`選取的土地${locationLabel(spot, this.devMode)}`),
       fieldRow({ label: "地面", value: ground === "road" && shared.roads?.[`${spot.x},${spot.y}`] === "bridge" ? "橋" : ground ? groundLabel(ground) : "迷霧" }, t),
       ...(done ? [fieldRow({ label: "建築", value: done.label }, t),
-        fieldRow({ label: "用途", value: CITY_BUILDINGS[done.building].purpose }, t)] : []),
+        fieldRow({ label: "用途", value: CITY_BUILDINGS[done.building]?.purpose ?? "用途不明" }, t)] : []),
       div().text_size(9).text_color(t.muted).child(
         this.picking ? "這一格是整棟占地的左上角：在地圖點它就會顯示預覽。" : "選一棟建築之後，這裡會列出整棟占地的判斷。",
       ),

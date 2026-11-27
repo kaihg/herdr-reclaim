@@ -1,7 +1,7 @@
 // 共用城市地圖每一格的樣式（#25–#27）：純資料，不碰 gpui，也不改任何數值。
 //
 // 地面、道路與橋由點陣圖呈現。工地等覆蓋色與框線各依樣式合併成路徑；
-// 只有預覽與建築等各自不同的格子另外列成 marks。
+// 預覽逐格畫，完工建築與峭壁則依占地前緣排序。
 //
 // 顏色只給 token（主題色名），由畫面換成實際顏色；所以這一支可以在 bun 下直接測。
 import { groundAt, TERRAIN } from "./city-map.js";
@@ -11,12 +11,20 @@ import { keyOf } from "./grid.js";
 const solid = (token, opacity) => ({ kind: "solid", token, opacity });
 const slash = (token, width, gap) => ({ kind: "slash", token, width, gap });
 
+/** 等角地圖的繪製順序：深度相同時，較右的格子在前。 */
+const compareDepth = (a, b) => (a.x + a.y) - (b.x + b.y) || a.x - b.x;
+export const frontCell = (cells) => cells.reduce((a, b) => compareDepth(a, b) < 0 ? b : a);
+
+export function sceneryInOrder(cliffs, center, buildings) {
+  return cliffs.concat(center, buildings).sort((a, b) => compareDepth(a.front, b.front));
+}
+
 /**
  * 回傳 `{ open, fills, outlines, marks, preview }`：
  *   open     已揭開的格子（畫面用來建立點擊區）
  *   fills    同一種填色的格子（`cells` 是格座標）
  *   outlines 同一種框線的格子（`token`、`dash`，虛線用 `[on, off]`）
- *   marks    預覽格（`{ spot, blocked }`）與完工建築（`{ spot, recipe }`）：各自畫
+ *   marks    已揭開格上的預覽（含阻擋與橋的標示）
  *   preview  整片預覽（畫面用來把伸進迷霧的那一角畫成阻擋色）
  */
 export function mapCells({ revealed, queue = [], buildings = [], terrainVersion, terrainSeed, roadArmLength, roads, legal = [], preview = null, selected = null, radius }) {
@@ -45,15 +53,13 @@ export function mapCells({ revealed, queue = [], buildings = [], terrainVersion,
       const marked = previewCells.get(key);
       if (marked) {
         // 預覽最多一整棟（≤ 4 格），照舊一格一條，才能逐格顯示「為什麼不能放」。
-        marks.push({ kind: "preview", spot, blocked: Boolean(marked.problem), bridge: marked.terrain === "water" && !marked.problem });
+        marks.push({ spot, blocked: Boolean(marked.problem), bridge: marked.terrain === "water" && !marked.problem });
         continue;
       }
       const ground = groundAt(city, spot);
       if (ground === "building") {
         fillOf("done", solid("done", 0.3), spot);
         outlineOf("done", "done", null, spot);
-        const done = buildings.find((building) => building.cells.some((cell) => keyOf(cell) === key));
-        if (done) marks.push({ kind: "building", spot, recipe: done.building });
         continue;
       }
       if (ground === "site") {
