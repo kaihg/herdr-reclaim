@@ -14,13 +14,15 @@
 //   12 工期改以份計；每筆收入與它引發的施工變化同一次提交。
 //   13 人口與維護：城鎮中心供應基本建材，依進帳前規模扣維護。
 //   14 產出建築：有人力才產，依已揭開的相鄰地形加成，再扣維護。
+//   19 一般建築縮短工期；已預定的建築仍按原版本完工。
 export const UNIT_CONSTRUCTION_VERSION = 12;
 export const POPULATION_VERSION = 13;
 export const PRODUCTION_VERSION = 14;
 export const AUTO_CONSTRUCTION_VERSION = 15;
 export const MARKET_VERSION = 17;
 export const TOWN_VERSION = 18; // 哨站依離路距離計工期；升市鎮解鎖大宅。
-export const RULES_VERSION = TOWN_VERSION;
+export const PACE_VERSION = 19;
+export const RULES_VERSION = PACE_VERSION;
 // v16：以材料成本找路；橋的兩種材料等比增加。
 export const ROAD = { limit: 12, landWeight: 1, bridgeWeight: 5, wood: 4, stone: 8, cellsPerUnit: 2 };
 export const ROADSIDE_RANGE = 3;
@@ -57,19 +59,21 @@ export const BUILDINGS_V12 = {
   library: { label: "書庫", footprint: { w: 2, h: 2 }, costs: { wood: 20, stone: 20, iron: 5 }, buildUnits: 14, reveal: 2 },
   outpost: { label: "哨站", footprint: { w: 1, h: 1 }, costs: { wood: 25, stone: 15, iron: 5 }, buildUnits: 4, reveal: 5 },
 };
+// v19 以前的基本工期。道路、升市鎮與按距離計時的哨站優先用預定時記下的份數。
+export const BUILD_UNITS_V18 = { house: 14, lumberyard: 18, quarry: 18, workshop: 21, market: 12, library: 14, mansion: 18, outpost: 4 };
 export const CITY_BUILDINGS = {
-  house: { ...BUILDINGS_V12.house, footprint: { w: 2, h: 1 }, costs: { wood: 20, stone: 10, iron: 6 }, growth: 1.12, residents: 4, jobs: 0, purpose: "可多住 4 人" },
-  lumberyard: { label: "伐木場", footprint: { w: 2, h: 2 }, costs: { wood: 50, stone: 25 }, growth: 1.15, buildUnits: 18, reveal: 2, jobs: 2,
+  house: { ...BUILDINGS_V12.house, footprint: { w: 2, h: 1 }, costs: { wood: 20, stone: 10, iron: 6 }, buildUnits: 8, growth: 1.12, residents: 4, jobs: 0, purpose: "可多住 4 人" },
+  lumberyard: { label: "伐木場", footprint: { w: 2, h: 2 }, costs: { wood: 50, stone: 25 }, growth: 1.15, buildUnits: 9, reveal: 2, jobs: 2,
     purpose: "生產木材，靠近疏林產量更高", production: { material: "wood", terrain: ["scrub"], cap: 3 } },
-  quarry: { label: "採石場", footprint: { w: 2, h: 2 }, costs: { wood: 60, stone: 15 }, growth: 1.15, buildUnits: 18, reveal: 2, jobs: 2,
+  quarry: { label: "採石場", footprint: { w: 2, h: 2 }, costs: { wood: 60, stone: 15 }, growth: 1.15, buildUnits: 9, reveal: 2, jobs: 2,
     purpose: "生產石材，靠近碎石地產量更高", production: { material: "stone", terrain: ["rubble"], cap: 3 } },
-  workshop: { ...BUILDINGS_V12.workshop, costs: { wood: 60, stone: 30 }, growth: 1.15, jobs: 3, unlockPopulation: 22,
+  workshop: { ...BUILDINGS_V12.workshop, costs: { wood: 60, stone: 30 }, buildUnits: 10, growth: 1.15, jobs: 3, unlockPopulation: 22,
     purpose: "生產鐵料，靠近碎石地或峭壁產量更高", production: { material: "iron", terrain: ["rubble", "cliff"], cap: 2 } },
-  market: { ...BUILDINGS_V12.market, jobs: 2, unlockPopulation: 14, purpose: "用多餘建材 2 換 1，先補隊首缺料" },
-  library: { ...BUILDINGS_V12.library, jobs: 3, unlockPopulation: 42, purpose: "運作中的書庫讓村落可以升為市鎮" },
+  market: { ...BUILDINGS_V12.market, buildUnits: 6, jobs: 2, unlockPopulation: 14, purpose: "用多餘建材 2 換 1，先補隊首缺料" },
+  library: { ...BUILDINGS_V12.library, buildUnits: 7, jobs: 3, unlockPopulation: 42, purpose: "運作中的書庫讓村落可以升為市鎮" },
   outpost: { ...BUILDINGS_V12.outpost, growth: 1.30, jobs: 0, purpose: "向遠處探勘，離路越遠，工期越長" },
   mansion: { label: "大宅", footprint: { w: 2, h: 2 }, costs: { wood: 100, stone: 85, iron: 350 }, growth: 1.16,
-    buildUnits: 18, reveal: 2, residents: 10, jobs: 0, purpose: "可多住 10 人" },
+    buildUnits: 9, reveal: 2, residents: 10, jobs: 0, purpose: "可多住 10 人" },
 };
 
 export const populationCapacity = buildings => buildings.reduce((n, b) => n + (CITY_BUILDINGS[b.building]?.residents ?? 0), 2);

@@ -187,8 +187,8 @@ test("分批同城", async () => {
         if (i % every === 0) await load(base);
       }
       const { city } = await load(base);
-      expect(city.buildings[0]).toMatchObject({ auto: true, building: "house", startedUnit: 1, completedUnit: 15 });
-      expect(city.buildings[1]).toMatchObject({ auto: true, building: "quarry", startedUnit: 15, completedUnit: 33 });
+      expect(city.buildings[0]).toMatchObject({ auto: true, building: "house", startedUnit: 1, completedUnit: 9 });
+      expect(city.buildings[1]).toMatchObject({ auto: true, building: "quarry", startedUnit: 9, completedUnit: 18 });
       await (await openCity(base)).checkpoint();
       expect((await load(base)).city).toEqual(city);
       return city;
@@ -218,10 +218,10 @@ test("雙窗與中斷", async () => {
       fs.rmSync(`${base}/activity`, { recursive: true });
       const [a, b] = await Promise.all([load(base), load(base)]);
       expect(a.city).toEqual(b.city);
-      expect(a.city.buildings.map(i => [i.building, i.completedUnit])).toEqual([["house", 15]]);
-      expect(a.city.queue[0]).toMatchObject({ auto: true, startedUnit: 15 });
+      expect(a.city.buildings.map(i => [i.building, i.completedUnit])).toEqual([["house", 9]]);
+      expect(a.city.queue[0]).toMatchObject({ auto: true, startedUnit: 9 });
       const events = (await (await openCity(base)).scanSegments()).flatMap(s => s.entries).filter(e => e.kind.startsWith("auto"));
-      expect(events.map(e => [e.kind, e.unit])).toEqual([["autoStart", 1], ["autoComplete", 15], ["autoStart", 15]]);
+      expect(events.map(e => [e.kind, e.unit])).toEqual([["autoStart", 1], ["autoComplete", 9], ["autoStart", 9]]);
       expect(new Set(events.map(e => e.opId)).size).toBe(3);
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
   }
@@ -278,13 +278,13 @@ test("手動優先與保料", async () => {
         expect((await load(base)).city.queue.map(i => [i.building, i.stage])).toEqual([
           ["workshop", "building"], ["library", "queued"], ["market", "queued"],
         ]);
-        writeActivity(base, record("more", "e2", { units: 10, from: AT + 100_000 }));
+        writeActivity(base, record("more", "e2", { units: 9, from: AT + 100_000 }));
         const waiting = (await load(base)).city;
         expect(waiting.queue[1]).toMatchObject({ stage: "queued", missing: {} });
-        writeActivity(base, record("finish", "e3", { units: 11, from: AT + 200_000 }));
+        writeActivity(base, record("finish", "e3", { units: 1, from: AT + 200_000 }));
         const next = (await load(base)).city;
-        expect(next.buildings.at(-1)).toMatchObject({ building: "workshop", completedUnit: 22 });
-        expect(next.queue[0]).toMatchObject({ building: "library", startedUnit: 22 });
+        expect(next.buildings.at(-1)).toMatchObject({ building: "workshop", completedUnit: 11 });
+        expect(next.queue[0]).toMatchObject({ building: "library", startedUnit: 11 });
       }
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
   }
@@ -324,7 +324,7 @@ test("寫入前後中斷可重開", async () => {
       const ledger = await openCity(base);
       await placePlan(ledger, { building: "house", x: 3, y: 1, at: AT });
       await placePlan(ledger, { building: "outpost", x: 2, y: 3, at: AT });
-      writeActivity(base, record("work", "e1", { units: 16 }));
+      writeActivity(base, record("work", "e1", { units: 10 }));
       const disk = createFileIo();
       const io = { ...disk, async write(file, text, expected) {
         if (file.includes("/journal/") && text.slice(expected?.length ?? 0).includes('"kind":"income"')) {
@@ -340,7 +340,7 @@ test("寫入前後中斷可重開", async () => {
       expect(city.buildings.map((b) => b.building)).toEqual(["house"]);
       expect(city.queue).toHaveLength(1);
       expect(city.queue[0]).toMatchObject({ building: "outpost", remainingUnits: 4 });
-      expect(stock(city)).toEqual([56, 25, 10]);
+      expect(stock(city)).toEqual([44, 19, 4]);
       expect((await load(base)).city).toEqual(city);
     } finally {
       fs.rmSync(base, { recursive: true, force: true });
@@ -536,9 +536,9 @@ describe("正式載入路徑：活動檔 → 共用城市", () => {
       await load(base);
       const ledger = await openCity(base);
       expect((await placePlan(ledger, { building: "house", x: 3, y: 1, at: AT })).status).toBe("applied");
-      writeActivity(base, record("solo", "solo-1", { rounds: 10 }));
+      writeActivity(base, record("solo", "solo-1", { rounds: 4 }));
       const building = await load(base);
-      expect(stock(building.city)).toEqual(times(10));
+      expect(stock(building.city)).toEqual(times(4));
       expect(building.city.queue[0]).toMatchObject({ building: "house", stage: "building", remainingUnits: 4 });
 
       const clock = spyOn(Date, "now").mockReturnValue(AT + 365 * 86_400_000);
@@ -549,12 +549,12 @@ describe("正式載入路徑：活動檔 → 共用城市", () => {
       }
       writeActivity(base, record("more", "e1", { units: 4, from: AT + 1_000_000 }));
       const done = await load(base);
-      expect(done.city.queue[0]).toMatchObject({ auto: true, startedUnit: 14 });
+      expect(done.city.queue[0]).toMatchObject({ auto: true, startedUnit: 8 });
       expect(done.city.buildings.map((entry) => [entry.building, entry.x, entry.y])).toEqual([["house", 3, 1]]);
       // 完工揭開新土地：正式路徑重讀之後，那一格是看得到的。
       expect(revealedCells(done.city).has("5,0")).toBe(true);
       for (const [i, k] of ["wood", "stone", "iron"].entries()) {
-        expect(done.city.resources[k] + (done.city.queue[0].costs[k] ?? 0)).toBe(times(14)[i]);
+        expect(done.city.resources[k] + (done.city.queue[0].costs[k] ?? 0)).toBe(times(8)[i]);
       }
     } finally {
       fs.rmSync(base, { recursive: true, force: true });

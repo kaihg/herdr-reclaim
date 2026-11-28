@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { CityLedger, emptyState, workYieldOf } from "../core/ledger.js";
+import { constructionIncome } from "../core/construction.js";
 import { hashText } from "../core/bytes.js";
 import { BUILD_QUEUE_LIMIT, CITY_BUILDINGS, RULES_VERSION, START_RESOURCES, WORK_TOKENS_PER_UNIT, WORK_YIELD } from "../core/rules.js";
 import { SHARED_CITY_ID, cancelPlan, ingestIncome, placePlan, placeTownUpgrade, planIncome, readSharedCity, sharedCityDir } from "../core/shared-city.js";
@@ -80,7 +81,7 @@ async function cityAt(dir) {
 
 const stock = (city) => [city.resources.wood, city.resources.stone, city.resources.iron];
 const perUnit = [WORK_YIELD.wood, WORK_YIELD.stone, WORK_YIELD.iron];
-// 開城後的前十四份：第一份付民居，工地尚未完工，不影響毛產。
+// 首棟民居完工前：第一份付料，工地不影響毛產。
 const times = (n) => perUnit.map((amount, i) => stock({ resources: START_RESOURCES })[i] + amount * n - (n ? [20, 10, 6][i] : 0));
 
 describe("共用城市的基本收入（#23）", () => {
@@ -529,6 +530,23 @@ describe("選址與預定佇列（#25、ADR 0003）", () => {
 });
 
 describe("備料、施工與完工（#26、ADR 0003）", () => {
+  test("依預定版本完工", () => {
+    for (const [building, oldUnits, newUnits] of [
+      ["house", 14, 8], ["lumberyard", 18, 9], ["quarry", 18, 9], ["workshop", 21, 10],
+      ["market", 12, 6], ["library", 14, 7], ["mansion", 18, 9], ["outpost", 4, 4],
+    ]) {
+      for (const [rulesVersion, expected] of [[18, oldUnits], [19, newUnits]]) {
+        const city = emptyState(SHARED_CITY_ID);
+        const { w, h } = CITY_BUILDINGS[building].footprint;
+        const site = { x: 3, y: 1, w, h };
+        city.queue.push({ building, rulesVersion, ...site, costs: {}, cells: footprintCells(building, site),
+          paid: true, startedUnit: 0 });
+        const { events } = constructionIncome(city, 21 * WORK_TOKENS_PER_UNIT, RULES_VERSION);
+        expect(events.map(e => [e.kind, e.building, e.unit])).toEqual([["manualComplete", building, expected]]);
+      }
+    }
+  });
+
   test("庫存足夠時下令：同一刻開工，材料才在那一刻付清", async () => {
     const dir = root("direct");
     const ledger = await sharedLedger(dir);
@@ -538,7 +556,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     const orderedAt = T(5_000_000);
     expect((await placePlan(ledger, { building: "house", x: -2, y: 2, at: orderedAt })).status).toBe("applied");
     const city = await cityAt(dir);
-    expect(city.queue[0]).toMatchObject({ building: "house", stage: "building", paid: true, startedUnit: 20, remainingUnits: 14 });
+    expect(city.queue[0]).toMatchObject({ building: "house", stage: "building", paid: true, startedUnit: 20, remainingUnits: 8 });
     expect(city.queue[0].missing).toEqual({});
     expect(stock(city)).toEqual([20, 10, 14]);
   });
@@ -550,7 +568,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     await manualIncome(ledger, [workload("fund", 150_000)]);
     const city = await cityAt(dir);
     // 第十份備齊，只有後五份真的施工。
-    expect(city.queue[0]).toMatchObject({ startedUnit: 10, remainingUnits: 9 });
+    expect(city.queue[0]).toMatchObject({ startedUnit: 10, remainingUnits: 3 });
     expect(stock(city)).toEqual([10, 5, 9]);
   });
 
@@ -560,7 +578,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     await fund(ledger, 30);
     const from = T(10_000_000);
     const previous = await sharedLedger(dir, { rulesVersion: 16 }); // 舊版預定的隊伍跨版繼續施工。
-    expect((await placePlan(ledger, { building: "house", x: 2, y: 3, at: from })).status).toBe("applied");
+    expect((await placePlan(await sharedLedger(dir, { rulesVersion: 18 }), { building: "house", x: 2, y: 3, at: from })).status).toBe("applied");
     expect((await placePlan(previous, { building: "market", x: 3, y: 1, at: from + 1 })).status).toBe("applied");
     expect((await placePlan(previous, { building: "library", x: -2, y: 2, at: from + 2 })).status).toBe("applied");
 
@@ -635,7 +653,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     expect((await cityAt(dir)).queue).toHaveLength(BUILD_QUEUE_LIMIT);
 
     // 最前面那一項完工就釋出一個名額（不必先取消）。
-    await manualIncome(ledger, [workload("finish-quarry", 180_000)]);
+    await manualIncome(ledger, [workload("finish-quarry", 90_000)]);
     const room = await cityAt(dir);
     expect(room.queue).toHaveLength(BUILD_QUEUE_LIMIT - 1);
     expect((await order(ledger, "quarry", at(-3, -2))).status).toBe("applied");
@@ -661,7 +679,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     expect(results.flatMap((result) => result.results.map((r) => r.status)).sort()).toEqual(["applied", "duplicate"]);
     const after = await cityAt(dir);
     expect(after.queue).toHaveLength(1);
-    expect(after.queue[0]).toMatchObject({ building: "house", stage: "building", startedUnit: 34, remainingUnits: 13 });
+    expect(after.queue[0]).toMatchObject({ building: "house", stage: "building", startedUnit: 34, remainingUnits: 7 });
     expect(after.buildings.map((entry) => entry.building)).toEqual(["library"]);
     expect(stock(after)).toEqual([29, 4, 23]);
 
@@ -708,7 +726,7 @@ describe("備料、施工與完工（#26、ADR 0003）", () => {
     expect(results.map((r) => r.results[0].status)).toEqual(["applied", "applied"]);
     expect(Math.max(...results.map((r) => r.results[0].attempts))).toBeGreaterThan(1);
     const city = await cityAt(dir);
-    expect(city.queue[0].remainingUnits).toBe(13);
+    expect(city.queue[0].remainingUnits).toBe(7);
     expect(city.work.tokens).toBe(0);
     expect(stock(city)).toEqual([52, 26, 1]);
     const bad = await ledger.submit(() => ({
@@ -943,7 +961,7 @@ describe("人口、人力與維護（#35）", () => {
   test("維護只從進帳扣，道路不計且低於上限", async () => {
     for (const roadArmLength of [1, 3]) {
       const dir = root("maintenance");
-      const ledger = await sharedLedger(dir);
+      const ledger = await sharedLedger(dir, { rulesVersion: 18 });
       await ledger.submit(() => ({ opId: "found", kind: "workStart", cityId: ledger.cityId, at: T(0), roadArmLength, resources: START_RESOURCES }));
       expect((await cityAt(dir)).maintenance).toBe(0);
       await order(ledger, "outpost", at(4, 1));
@@ -985,7 +1003,7 @@ describe("人口、人力與維護（#35）", () => {
     const ready = async (dir) => {
       const ledger = await sharedLedger(dir);
       await settle(ledger, []);
-      await placePlan(ledger, { building: "house", x: 3, y: 1, at: T(1) });
+      await placePlan(await sharedLedger(dir, { rulesVersion: 18 }), { building: "house", x: 3, y: 1, at: T(1) });
       await settle(ledger, [workload("build", 130_000)]);
       return ledger;
     };
@@ -1109,7 +1127,7 @@ describe("產出建築（#37）", () => {
     const ledger = await sharedLedger(dir);
     await ledger.submit(() => ({ kind: "workStart", opId: "found", at: AT, cityId: ledger.cityId,
       terrainVersion: 1, roadArmLength: 1, resources: START_RESOURCES }));
-    await order(ledger, "quarry", at(1, -4));
+    await order(await sharedLedger(dir, { rulesVersion: 18 }), "quarry", at(1, -4));
     await settle(ledger, [workload("build", 170_000)]);
     const race = racingIos();
     const windows = await Promise.all(race.ios.map(io => sharedLedger(dir, { io })));
@@ -1136,6 +1154,7 @@ describe("產出建築（#37）", () => {
     fs.writeFileSync(`${sharedCityDir(dir)}/journal/0.json`, entries.map((op, journalSeq) =>
       JSON.stringify({ ...op, sources: [`old-${journalSeq}`], rulesVersion: 13, opId: `old-${journalSeq}`,
         cityId: SHARED_CITY_ID, at: AT, journalSeq }) + "\n").join(""));
+    expect((await cityAt(dir)).buildings.map(b => b.completedUnit)).toEqual([14, 35]);
     expect(stock(await cityAt(dir))).toEqual([250, 140, 59]);
     await settle(await sharedLedger(dir, { rulesVersion: 14 }), [workload("upgraded", 170_000)]);
     expect(stock(await cityAt(dir))).toEqual([282, 156, 123]);

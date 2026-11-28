@@ -30,7 +30,7 @@ import { BlobStore } from "./blobs.js";
 import { byteLen, canonicalJson, hashText } from "./bytes.js";
 import { casWrite, rejectUnlessConflict } from "./cas.js";
 import { PrefixIndex } from "./pages.js";
-import { applyConstruction, constructionIncome } from "./construction.js";
+import { applyConstruction, constructionIncome, constructionUnits } from "./construction.js";
 import { AUTO_CONSTRUCTION_VERSION, MARKET_VERSION, TOWN_UPGRADE_COSTS, TOWN_UPGRADE_UNITS, TOWN_VERSION, manualCount, populationCapacity, populationGap } from "./rules.js";
 import { BUILD_QUEUE_LIMIT, BUILDINGS_V12, CITY_BUILDINGS, POPULATION_VERSION, PRODUCTION_VERSION, RESOURCES, RULES_VERSION, UNIT_CONSTRUCTION_VERSION, WORK_TOKENS_PER_UNIT, WORK_YIELD, affordable, isBuilding, recipeOf } from "./rules.js";
 import { buildingCount, creditUnits, grossYield, townUpgradeBlockers } from "./economy.js";
@@ -253,7 +253,7 @@ function advanceWorksite(state, unit, rulesVersion) {
   // v11 已開工的項目不重扣；新版第一份收入才開始計份制工期。
   if (item.startedAt != null && item.startedUnit == null) item.startedUnit = unit - 1;
   const def = (item.rulesVersion >= POPULATION_VERSION ? CITY_BUILDINGS : BUILDINGS_V12)[item.building];
-  if (item.startedUnit != null && unit - item.startedUnit === def.buildUnits) {
+  if (item.startedUnit != null && unit - item.startedUnit === constructionUnits(item)) {
     state.queue.shift();
     state.buildings.push({
       building: item.building, label: item.label, x: item.x, y: item.y, w: item.w, h: item.h,

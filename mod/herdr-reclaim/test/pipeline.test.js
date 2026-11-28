@@ -110,9 +110,9 @@ describe("選址到下令（真的寫進帳本）", () => {
     await waitFor(() => town.town.shared.city.queue.at(-1)?.building === "mansion");
     if (city.queue.length) await work(city.queue[0].remainingUnits);
     town.town = await town.refreshShared();
-    expect(town.town.shared.city.queue[0]).toMatchObject({ building: "mansion", remainingUnits: 18 });
+    expect(town.town.shared.city.queue[0]).toMatchObject({ building: "mansion", remainingUnits: 9 });
     const before = town.town.shared.city.population.capacity;
-    await work(18);
+    await work(9);
     const done = (await open()).town.town.shared.city;
     expect(done.population.capacity).toBe(before + 10);
     expect(done.buildings.at(-1)).toMatchObject({ building: "mansion", ...site });
@@ -265,11 +265,11 @@ describe("選址到下令（真的寫進帳本）", () => {
     const after = text(tree());
     expect(after).toContain("建設佇列（1/3）");
     expect(after).toContain("#1 民居");
-    expect(after).toContain("施工中：民居・還要 14 份");
+    expect(after).toContain("施工中：民居・還要 8 份");
     const reopened = makeCx();
     const timers = [];
     reopened.timer.after = (delay) => timers.push(delay);
-    expect(text((await open(reopened)).tree())).toContain("還要 14 份");
+    expect(text((await open(reopened)).tree())).toContain("還要 8 份");
     expect(timers).toEqual([]); // 載入施工中的城市，不應排程完工。
   });
 

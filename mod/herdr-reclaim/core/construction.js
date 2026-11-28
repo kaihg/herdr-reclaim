@@ -1,11 +1,12 @@
-import { AUTO_INTERVAL_UNITS, BUILDINGS_V12, CITY_BUILDINGS, MARKET_VERSION, POPULATION_VERSION, ROADSIDE_RANGE, WORK_TOKENS_PER_UNIT, affordable, isBuilding, recipeOf } from "./rules.js";
+import { AUTO_INTERVAL_UNITS, BUILDINGS_V12, BUILD_UNITS_V18, CITY_BUILDINGS, MARKET_VERSION, PACE_VERSION, POPULATION_VERSION, ROADSIDE_RANGE, WORK_TOKENS_PER_UNIT, affordable, isBuilding, recipeOf } from "./rules.js";
 import { buildingCount, creditUnits, grossYield, workforce } from "./economy.js";
 import { footprintCells } from "./city-map.js";
 import { needs, roadsideSites } from "./roadside.js";
 import { keyOf } from "./grid.js";
 
 const definition = item => (item.rulesVersion >= POPULATION_VERSION ? CITY_BUILDINGS : BUILDINGS_V12)[item.building];
-export const constructionUnits = item => item.buildUnits ?? definition(item).buildUnits;
+export const constructionUnits = item => item.buildUnits ?? (item.rulesVersion >= PACE_VERSION
+  ? CITY_BUILDINGS[item.building].buildUnits : BUILD_UNITS_V18[item.building]);
 
 const materials = ["wood", "stone", "iron"];
 
