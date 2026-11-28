@@ -32,7 +32,7 @@ function pathBuilder() {
 
 /**
  * 一個 element：`kids` 是子節點（字串就是文字），`props` 是樣式與版面，`handlers` 是事件。
- * 只實作 mod 真的用到的四個事件；其他事件名當成一般 prop 記下來。
+ * 只實作 mod 真的用到的事件；其他事件名當成一般 prop 記下來。
  */
 function element(tag) {
   const node = {
@@ -66,6 +66,7 @@ function element(tag) {
           return self;
         }
         if (key === "on_click") { target.handlers.click = args[0]; return self; }
+        if (key === "on_hover") { target.handlers.hover = args[0]; return self; }
         if (key === "on_mouse_down") { (target.handlers.mouseDown ??= {})[args[0]] = args[1]; return self; }
         if (key === "on_scroll_wheel") { target.handlers.wheel = args[0]; return self; }
         if (key === "on_size_change") { target.handlers.size = args[0]; return self; }

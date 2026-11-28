@@ -6,7 +6,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 
-import { footprintCells, terrainAt } from "../core/city-map.js";
+import { footprintCells, revealedCells, terrainAt } from "../core/city-map.js";
+import { applyConstruction } from "../core/construction.js";
+import { grossYield, productionBonus } from "../core/economy.js";
 import { selectionOf } from "../core/selection.js";
 import { SHARED_CITY_ID, readSharedCity } from "../core/shared-city.js";
 import { CITY_BUILDINGS, RULES_VERSION } from "../core/rules.js";
@@ -248,6 +250,73 @@ test("地面、操作與點擊的遮擋順序", () => {
   expect(order.filter((kind, i) => kind !== order[i - 1])).toEqual([
     "地面", "道路", "地面標示", "立體物", "選取", "預覽", "迷霧預覽", "標籤", "鋪路點擊", "格子點擊",
   ]);
+});
+
+test("伐木場點選與懸停預覽", () => {
+  const site = { building: "lumberyard", x: 2, y: -3, w: 2, h: 2 };
+  const ring = [];
+  for (let x = 0; x <= 5; x++) for (let y = -5; y <= 0; y++) {
+    if (!(x >= 2 && x <= 3 && y >= -3 && y <= -2)) ring.push({ x, y });
+  }
+  for (const auto of [false, true]) for (const devMode of [false, true]) {
+    const { town, cx, tree } = open();
+    const queue = auto ? [{ ...site, auto, at: 7, label: "伐木場", cells: footprintCells(site.building, site) }] : [];
+    town.town.shared = readSharedCity({ terrainVersion: 1, queue });
+    town.devMode = devMode;
+    const assertAbsent = () => {
+      const map = findById(tree(), "map-view");
+      for (const id of ["preview-bonus", "preview-reveal", "preview-impact"]) expect(findById(map, id)).toBeNull();
+    };
+    assertAbsent();
+    if (auto) findById(tree(), "auto-site-2--3").handlers.hover(true, cx);
+    else {
+      findById(tree(), "building-lumberyard").handlers.click({}, cx);
+      const tile = findById(tree(), "map-2--3");
+      tile.handlers.mouseDown.left({ local_position: { x: tile.props.w / 2, y: tile.props.h / 2 } }, cx);
+    }
+    const screen = tree(), map = findById(screen, "map-view");
+    const center = findById(map, "map-0-0").props;
+    // 從畫出的菱形頂點還原格座標（含 path 的相機偏移），不是讀預覽內部狀態。
+    const drawn = id => {
+      const node = findById(map, id);
+      expect(map.kids.indexOf(node)).toBeGreaterThan(map.kids.findLastIndex(n => n.tag === "image"));
+      expect(map.kids.indexOf(node)).toBeLessThan(map.kids.findIndex(n => n.handlers.mouseDown));
+      return node.path.map(([[left, top]]) => {
+        const u = (left + node.props.left - center.left - center.w / 2) / center.w;
+        const v = (top + node.props.top - center.top) / center.h;
+        return { x: u + v, y: v - u };
+      });
+    };
+    const { matches, amount } = productionBonus(town.town.shared.city, site);
+    expect(drawn("preview-bonus")).toEqual(matches.slice(0, amount));
+    expect(drawn("preview-reveal")).toEqual(ring);
+    expect(texts(findById(map, "preview-impact"))).toEqual(["相鄰疏林 4 格，上限 3（加成 +3）", "占地外 2 格，完工揭開 11 格"]);
+    if (auto) {
+      expect(findByText(screen, "預定這裡")).toBeNull();
+      findById(screen, "auto-site-2--3").handlers.hover(false, cx);
+    } else findByText(screen, "取消選址").handlers.click({}, cx);
+    assertAbsent();
+  }
+});
+
+test("霧邊伐木場預覽等於完工毛產增量", () => {
+  const { town, tree, cx } = open();
+  const state = { terrainVersion: 1, buildings: [], queue: [] };
+  const site = { building: "lumberyard", x: 3, y: 2, ...CITY_BUILDINGS.lumberyard.footprint };
+  town.town.shared = readSharedCity(state);
+  findById(tree(), "building-lumberyard").handlers.click({}, cx);
+  town.pickSite(site.x, site.y, cx);
+  const screen = tree();
+  expect(findByText(screen, "預定這裡")).not.toBeNull();
+  const summary = text(findById(screen, "preview-impact"));
+  const before = grossYield(state).wood, visible = revealedCells(state).size;
+  expect(productionBonus(state, site).amount).toBe(0); // 自動選址仍只看目前已知的資源。
+  state.queue.push({ ...site, cells: footprintCells(site.building, site) });
+  applyConstruction(state, { kind: "manualComplete", reveal: CITY_BUILDINGS.lumberyard.reveal, unit: 9, rulesVersion: RULES_VERSION });
+  const after = grossYield(state).wood;
+  expect([before, after]).toEqual([2, 6]);
+  expect(summary).toContain(`加成 +${after - before - 1}`); // 扣掉伐木場的基本木產。
+  expect(summary).toContain(`完工揭開 ${revealedCells(state).size - visible} 格`);
 });
 
 test("全城建物圖徑與前角", async () => {

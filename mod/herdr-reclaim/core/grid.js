@@ -23,6 +23,14 @@ export function* cellsWithin({ x, y, w = 1, h = 1 }, radius) {
   }
 }
 
+/** 占地以外、切比雪夫距離不超過 radius 的格子。 */
+export function* cellsAround(site, radius) {
+  const { x, y, w, h } = site;
+  for (const cell of cellsWithin(site, radius)) {
+    if (cell.x < x || cell.x >= x + w || cell.y < y || cell.y >= y + h) yield cell;
+  }
+}
+
 export const CENTER_CELLS = [...cellsWithin(CENTER, 1)];
 
 /** 這一格是不是城鎮中心（帳本的選址前提與畫面共用同一個判斷）。 */

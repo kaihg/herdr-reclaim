@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CityLedger, emptyState, workYieldOf } from "../core/ledger.js";
 import { constructionIncome } from "../core/construction.js";
+import { grossYield, productionBonus } from "../core/economy.js";
 import { hashText } from "../core/bytes.js";
 import { BUILD_QUEUE_LIMIT, CITY_BUILDINGS, RULES_VERSION, START_RESOURCES, WORK_TOKENS_PER_UNIT, WORK_YIELD } from "../core/rules.js";
 import { SHARED_CITY_ID, cancelPlan, ingestIncome, placePlan, placeTownUpgrade, planIncome, readSharedCity, sharedCityDir } from "../core/shared-city.js";
@@ -1062,6 +1063,24 @@ describe("人口、人力與維護（#35）", () => {
 });
 
 describe("產出建築（#37）", () => {
+  test("伐木場加成與舊毛產一致", () => {
+    const mill = { building: "lumberyard", x: 2, y: -3, w: 2, h: 2, reveal: 2,
+      cells: footprintCells("lumberyard", at(2, -3)) };
+    const house = (x, y) => ({ building: "house", x, y, w: 1, h: 1, cells: [at(x, y)] });
+    // v1 固定地圖、舊民居占一格：四格疏林封頂；占掉兩格就只加二。
+    for (const [buildings, adjacent, wood] of [
+      [[], 4, 6], [[house(1, -3)], 3, 6], [[house(1, -3), house(1, -2)], 2, 5],
+    ]) {
+      const city = { terrainVersion: 1, buildings, queue: [] };
+      const { matches, amount } = productionBonus(city, mill);
+      expect(matches).toHaveLength(adjacent);
+      expect(WORK_YIELD.wood + 1 + amount).toBe(wood);
+      const completed = { ...city, buildings: [...buildings, mill] };
+      expect(productionBonus(completed, mill)).toEqual({ matches, amount });
+      expect(grossYield(completed)).toEqual({ wood, stone: 1, iron: 1 });
+    }
+  });
+
   test("地形上限、迷霧、道路與占地", () => {
     const producer = (building, x, y, reveal = 2) => ({
       building, x, y, ...CITY_BUILDINGS[building].footprint, reveal, cells: footprintCells(building, at(x, y)),

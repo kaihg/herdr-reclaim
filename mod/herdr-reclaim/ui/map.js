@@ -12,8 +12,9 @@
 // 地面按 x+y 由後往前畫；視野外的霧格不建圖元。向量格線只快取幾何，不含相機位置。
 import { Background, PathBuilder, div, image } from "gpui-kit";
 
-import { completedRoad, roadMask, scrubHasTrees, terrainAt } from "../core/city-map.js";
+import { TERRAIN, completedRoad, roadMask, scrubHasTrees, terrainAt } from "../core/city-map.js";
 import { CENTER_CELLS, MAP_RADIUS, TILE, cellAtEvent, cellAtOffset, contentSize, eventPoint, isCenterCell, keyOf, neighbors, originInContent, projectTile } from "../core/grid.js";
+import { CITY_BUILDINGS } from "../core/rules.js";
 import { frontCell, mapCells, sceneryInOrder } from "../core/map-style.js";
 import { buildingSprite, sprites } from "./assets.js";
 
@@ -82,6 +83,21 @@ export function sharedMapView({
   for (const { layer, cells, dash, token } of layout.outlines) {
     paths[layer].push(fullPath(stroked(cells, tile, origin, dash), t[token] ?? t.border, size, camera));
   }
+  const impactLabels = [];
+  if (preview?.bonus) {
+    const { reveal, production } = CITY_BUILDINGS[preview.building];
+    const { ring } = preview.bonus;
+    paths.overlay.push(fullPath(stroked(ring, tile, origin), t.ansi6, size, camera).id("preview-reveal"));
+    if (production) {
+      const { matches, amount } = preview.bonus;
+      if (amount) paths.overlay.push(fullPath(filled(matches.slice(0, amount), tile, origin),
+        Background.solid(t.ansi3).opacity(0.48), size, camera).id("preview-bonus"));
+      const terrain = production.terrain.map(key => TERRAIN[key].label).join("或");
+      impactLabels.push(`相鄰${terrain} ${matches.length} 格，上限 ${production.cap}（加成 +${amount}）`);
+    }
+    const fresh = ring.reduce((n, cell) => n + Number(!revealed.has(keyOf(cell))), 0);
+    impactLabels.push(`占地外 ${reveal} 格，完工揭開 ${fresh} 格`);
+  }
   const children = [
     ...ground,
     ...routes,
@@ -126,6 +142,10 @@ export function sharedMapView({
         ? label(item, `施工·${item.label}`, t.working)
         : label(item, `預定·${item.label}`, t.accent));
     }
+  }
+  if (impactLabels.length) {
+    children.push(div().id("preview-impact").absolute().left(4).bottom(4).bg(t.surface).px(5).py(3)
+      .text_size(LABEL_SIZE).text_color(t.foreground).children(impactLabels.map(line => div().child(line))));
   }
   // 鋪路時的整片命中區接住迷霧上的點；已揭開的格子仍優先用自己的地面菱形命中。
   if (roadPicking) children.push(div().absolute().size_full().on_mouse_down("left", (event, cx) => {

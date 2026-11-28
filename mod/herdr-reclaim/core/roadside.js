@@ -1,6 +1,5 @@
-import { cellsWithin, keyOf } from "./grid.js";
-import { siteChecker, surfaceAt } from "./city-map.js";
-import { grossYield, workforce } from "./economy.js";
+import { siteChecker } from "./city-map.js";
+import { grossYield, productionBonus, remainingResources, workforce } from "./economy.js";
 import { CITY_BUILDINGS, ROADSIDE_RANGE, TOWN_UPGRADE_COSTS, isBuilding, populationCapacity, populationGap, recipeOf } from "./rules.js";
 
 const producers = { wood: "lumberyard", stone: "quarry", iron: "workshop" };
@@ -25,8 +24,7 @@ export function roadsideSites(city, range = ROADSIDE_RANGE, capacity = populatio
     anchors.push({ x, y });
   }
   anchors.sort((a, b) => a.y - b.y || a.x - b.x);
-  const available = new Set(revealed);
-  grossYield(city, available); // 去除既有占地與產場已取得的資源
+  const available = remainingResources(city, revealed);
   const cache = new Map();
   function best(building) {
     if (cache.has(building)) return cache.get(building);
@@ -42,12 +40,8 @@ export function roadsideSites(city, range = ROADSIDE_RANGE, capacity = populatio
         if (cell.x === 0 || cell.y === 0) axis++;
       }
       if (production) {
-        for (const c of cellsWithin(site, 1)) {
-          if (c.x >= site.x && c.x < site.x + site.w && c.y >= site.y && c.y < site.y + site.h) continue;
-          if (available.has(keyOf(c)) && production.terrain.includes(surfaceAt(city, c))) bonus++;
-        }
+        bonus = productionBonus(city, site, available).amount;
         if (!bonus) continue;
-        bonus = Math.min(bonus, production.cap);
       }
       if (bonus < bestBonus || (bonus === bestBonus && (damage > leastDamage || (damage === leastDamage && axis >= leastAxis)))) continue;
       winner = site; bestBonus = bonus; leastDamage = damage; leastAxis = axis;

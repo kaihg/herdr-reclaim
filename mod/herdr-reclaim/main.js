@@ -15,6 +15,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, exec, home, readTextFile, settings, theme, watchFolder, writeTextFile } from "herdr";
 import { ADAPTER_DIR, activityDir, adapterRoot, loadActivities } from "./core/adapter.js";
 import { loadCity, townOf } from "./core/city-load.js";
+import { productionBonus } from "./core/economy.js";
 import { CENTER, MAP_RADIUS, TILE, gridDistance, cameraFor, clampCamera, contentSize, panCamera } from "./core/grid.js";
 import { hostIo } from "./core/host-io.js";
 import { CasConflict, CityLedger } from "./core/ledger.js";
@@ -415,6 +416,14 @@ export default class Town extends View {
     const revealed = revealedCells(shared);
     const route = this.picking === "road" && this.roadFrom && this.preview
       ? previewRoad(shared, this.roadFrom, this.preview) : null;
+    const anchor = this.preview;
+    const site = this.picking && this.picking !== "road" && anchor
+      ? siteCheck(shared, this.picking, anchor)
+      : !this.picking && anchor?.auto
+        ? shared.queue.find(item => item.auto && item.at === anchor.at && item.building === anchor.building && item.x === anchor.x && item.y === anchor.y)
+        : null;
+    const preview = site ? { ...CITY_BUILDINGS[site.building].footprint, ...site,
+      bonus: productionBonus(shared, site, undefined, { anticipating: true, revealed }) } : null;
     this.updateVisit(snapshot, revealed.size, cx);
     // 這一格 mod 有多寬決定兩側的欄寬；窄 pane 也看得到三個區塊。
     // on_size_change 給的是實際像素（含畫面縮放），版面用的 .w()/.left() 是 UI 像素。
@@ -448,10 +457,10 @@ export default class Town extends View {
             .min_w(0)
             .h_full()
             .relative()
-            .child(this.sharedMap(shared, t, cx, mapArea, revealed, route, zoom))
+            .child(this.sharedMap(shared, t, cx, mapArea, revealed, route, zoom, preview))
             .when(this.metricsOpen && this.devMode, (element) => element.child(this.metricsPanel(t)))
             .when(Boolean(toastText), (element) => element.child(this.toastView(t, toastText))),
-          this.sharedDetail(shared, t, rightW, cx, route),
+          this.sharedDetail(shared, t, rightW, cx, route, preview),
         ]),
       ]);
     this.finishMeasure(started);
@@ -624,21 +633,27 @@ export default class Town extends View {
    * 共用城市的地圖：相機與內容區跟著揭開的土地長（至少 MAP_RADIUS，外面多留一圈迷霧）：
    * 完工揭開的土地一定畫得出來、點得到。
    */
-  sharedMap(shared, t, cx, area, revealed, route, zoom) {
+  sharedMap(shared, t, cx, area, revealed, route, zoom, preview) {
     // `herdr-app check` 在 eval 裡渲染，時間預算比真的視窗緊：大圖（已揭開上百格）會被
     // 當成「interrupted」而讓 check 失敗，與載入好壞無關。檢查模式只畫中心附近，
     // 大圖的實際畫面由真的視窗驗證；runtime 仍然畫全部已揭開的土地。
-    const radius = checking()
-      ? Math.min(5, sharedRadius(revealed))
-      : sharedRadius(revealed);
+    const reach = sharedRadius(revealed);
+    const radius = checking() ? Math.min(5, reach) : preview
+      ? Math.max(reach, CITY_BUILDINGS[preview.building].reveal + Math.max(
+        Math.abs(preview.x), Math.abs(preview.y), Math.abs(preview.x + preview.w - 1), Math.abs(preview.y + preview.h - 1)))
+      : reach;
     const tile = tileSize(zoom);
     const size = contentSize(radius, tile);
     const anchor = this.focusCell ?? this.anchorCell ?? CENTER;
     const resized = area.width !== this.mapArea?.width || area.height !== this.mapArea?.height;
-    const moved = this.focusCell || this.camera?.zoom !== zoom || this.camera.radius !== radius || resized;
+    const moved = this.focusCell || this.camera?.zoom !== zoom || resized;
     if (moved) {
       this.anchorCell = anchor;
       this.camera = { radius, zoom, ...cameraFor(anchor, area, radius, tile) };
+    } else if (this.camera.radius !== radius) {
+      // 只有預覽邊界改變時維持視野原位，不把已平移的地圖拉回中心。
+      const delta = this.camera.radius - radius;
+      this.camera = { radius, zoom, x: this.camera.x + delta * tile.w, y: this.camera.y + delta * tile.h };
     }
     this.viewport = area;
     this.mapArea = { width: area.width, height: area.height };
@@ -656,7 +671,7 @@ export default class Town extends View {
       roadArmLength: shared.roadArmLength,
       roads: shared.roads,
       roadPicking: this.picking === "road",
-      preview: this.picking === "road" && this.roadFrom ? { cells: [this.roadFrom, ...(route?.path ?? [])] } : null,
+      preview: this.picking === "road" && this.roadFrom ? { cells: [this.roadFrom, ...(route?.path ?? [])] } : preview,
       theme: t,
       tile,
       camera: this.camera,
@@ -697,9 +712,9 @@ export default class Town extends View {
   }
 
   /** 右側優先顯示鋪路或整棟預覽，平時在佇列上方顯示選取的土地。 */
-  sharedDetail(shared, t, width, cx, route) {
+  sharedDetail(shared, t, width, cx, route, site) {
     const road = this.picking === "road";
-    const preview = !road && this.picking && this.preview ? siteCheck(shared, this.picking, this.preview) : null;
+    const preview = this.picking ? site : null;
     const spot = this.selection?.cityId === SHARED_CITY_ID && this.selection.kind === "site" ? this.selection : null;
     return v_flex()
       .id("detail")
@@ -788,6 +803,13 @@ export default class Town extends View {
           .bg(t.surface)
           .border(1)
           .border_color(building ? t.working : t.border)
+          .when(item.auto && !this.picking, el => el.id(`auto-site-${item.x}-${item.y}`).on_hover((hovered, cx2) => {
+            if (this.picking) return;
+            if (hovered) this.preview = item;
+            else if (this.preview?.auto && this.preview.at === item.at) this.preview = null;
+            else return;
+            cx2.notify();
+          }))
           .children([
             h_flex().gap(6).items_center()
               .child(div().text_size(12).font_semibold().child(`#${index + 1} ${item.label}`))
