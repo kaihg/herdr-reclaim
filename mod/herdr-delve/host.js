@@ -8,6 +8,15 @@ const RULES_VERSION = 2;
 const SAVE_LIMIT = 512 * 1024;
 const READ_LIMIT = 1024 * 1024;
 
+function runtimeFor(api, directory) {
+  if (api.runtime) return api.runtime(directory);
+  const registry = globalThis.__herdrDelveRuntimes || (globalThis.__herdrDelveRuntimes = Object.create(null));
+  return registry[directory] || (registry[directory] = {
+    owner: null, queue: [], pending: null, state: null, action: null, records: null, error: null,
+    resting: false, version: 0, heartbeat: 0,
+  });
+}
+
 function byteLength(text) {
   let size = 0;
   for (let i = 0; i < text.length; i++) {
@@ -61,19 +70,70 @@ export class Expedition {
     this.path = `${this.directory}/save.json`;
     this.backupPath = `${this.path}.bak`;
     this.recordsPath = `${this.directory}/records.jsonl`;
+    this.runtime = runtimeFor(api, this.directory);
     this.records = [];
     this.pendingRecords = null;
     this.nextRecordId = 1;
     this.writing = null;
     this.persisting = null;
+    this.interventions = this.runtime.queue;
     this.resting = false;
     this.error = null;
     this.readOnly = false;
     this.closed = false;
     this.ready = false;
+    this.runtimeVersion = -1;
+  }
+
+  get pendingIntervention() { return this.runtime.pending; }
+
+  claim(now) {
+    const runtime = this.runtime;
+    if (runtime.error) return false;
+    if (runtime.owner === this) { runtime.heartbeat = now; return true; }
+    if (!runtime.owner || runtime.owner.closed || now - runtime.heartbeat > 3 * INTERVAL) {
+      runtime.owner = this;
+      if (runtime.state) this.syncRuntime();
+      runtime.heartbeat = now;
+    }
+    return runtime.owner === this;
+  }
+
+  publishRuntime() {
+    const runtime = this.runtime;
+    runtime.state = this.state;
+    runtime.action = this.action;
+    runtime.records = this.records;
+    runtime.resting = this.resting;
+    runtime.saveText = this.previous;
+    runtime.backupText = this.backup;
+    runtime.logText = this.logPrevious;
+    runtime.pendingRecords = this.pendingRecords;
+    runtime.nextRecordId = this.nextRecordId;
+    runtime.version++;
+    runtime.heartbeat = this.api.now();
+    runtime.error = this.error;
+    this.runtimeVersion = runtime.version;
+  }
+
+  syncRuntime() {
+    const runtime = this.runtime;
+    if (runtime.state) this.state = runtime.state;
+    this.action = runtime.action;
+    if (runtime.records) this.records = runtime.records;
+    this.resting = runtime.resting;
+    if (runtime.saveText !== undefined) this.previous = runtime.saveText;
+    if (runtime.backupText !== undefined) this.backup = runtime.backupText;
+    if (runtime.logText !== undefined) this.logPrevious = runtime.logText;
+    if (runtime.pendingRecords !== undefined) this.pendingRecords = runtime.pendingRecords;
+    if (runtime.nextRecordId !== undefined) this.nextRecordId = runtime.nextRecordId;
+    this.error = runtime.error;
+    this.runtimeVersion = runtime.version;
+    return true;
   }
 
   async open(every) {
+    this.claim(this.api.now());
     try {
       this.content = await readContent(this.api);
       this.rules = createRules(this.content);
@@ -139,7 +199,7 @@ export class Expedition {
       } else this.logPrevious = null;
       for (const record of this.records) if (Number.isInteger(record.id)) this.nextRecordId = Math.max(this.nextRecordId, record.id + 1);
       if (this.closed) return;
-      if (primary.readError && recovered && !this.newerRules) {
+      if (this.runtime.owner === this && primary.readError && recovered && !this.newerRules) {
         const message = `主存檔無法讀取，已改讀備份；目前唯讀：${this.path}`;
         if (!this.records.some(record => record.kind === 'recovery' && record.message === message)) {
           await this.writeRecords([{ type: 'record', kind: 'recovery', message, id: this.nextRecordId++ }]);
@@ -152,7 +212,7 @@ export class Expedition {
         this.recovered = true;
       }
       if (!this.readOnly && this.migrationRecord) pending.push(this.migrationRecord);
-      if (!this.readOnly) {
+      if (!this.readOnly && this.runtime.owner === this) {
         if (pending.length) {
           const tagged = pending.map(event => ({ ...event, id: Number.isInteger(event.id) ? event.id : this.nextRecordId++ }));
           this.nextRecordId = Math.max(this.nextRecordId, ...tagged.map(event => event.id + 1));
@@ -169,10 +229,16 @@ export class Expedition {
         }
       }
       if (this.closed) return;
+      if (this.readOnly && this.runtime.owner === this) this.runtime.owner = null;
       this.lastTick = this.api.now();
+      this.previousTick = this.lastTick;
+      if (this.runtime.owner === this) this.publishRuntime();
+      else this.syncRuntime();
       every(INTERVAL, () => this.tick());
     } catch (e) {
       this.error = e.message.startsWith('內容表無法載入：') ? e.message : `存檔無法載入：${this.path}：${e.message}`;
+      this.runtime.error = this.error;
+      if (this.runtime.owner === this) this.runtime.owner = null;
     } finally {
       this.ready = true;
     }
@@ -188,6 +254,7 @@ export class Expedition {
     await this.api.writeTextFile(this.recordsPath, text, this.logPrevious);
     this.logPrevious = text;
     this.records.push(...pending);
+    this.runtime.logText = this.logPrevious;
   }
 
   async persistRecords(events) {
@@ -208,28 +275,57 @@ export class Expedition {
     return pending.finally(() => { if (this.persisting === pending) this.persisting = null; });
   }
 
-  async depart() {
-    if (this.closed || this.error || this.readOnly || !this.state || this.state.run) return;
-    const { state, events } = this.rules.advance(this.state, 'depart');
-    this.state = state;
-    try {
-      await this.persistRecords(events.filter(event => event.type === 'record'));
-      this.idleSince = this.api.now();
-    } catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
+  intervene(input) {
+    const state = this.runtime.state || this.state;
+    if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input)) return false;
+    if (input === 'depart' ? state.run !== null : state.run === null) return false;
+    if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
+    if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
+    this.runtime.queue.push(input);
+    this.runtime.pending = input;
+    this.runtime.version++;
+    return true;
   }
 
+  depart() { return this.intervene('depart'); }
+
   async tick() {
-    if (this.closed || this.error || this.readOnly || this.ticking) return false;
+    if (this.closed || this.error || this.runtime.error || this.readOnly || this.ticking) return false;
     this.ticking = true;
     try {
-      const now = this.api.now(), elapsed = now - this.lastTick;
+      const now = this.api.now();
       this.lastTick = now;
-      if (elapsed > 2 * INTERVAL || elapsed <= 0 || !this.state.run || this.state.run.complete) return false;
+      if (!this.claim(now)) {
+        const changed = this.runtime.version !== this.runtimeVersion;
+        if (changed || this.runtime.error) this.syncRuntime();
+        return changed;
+      }
+      const elapsed = now - (this.previousTick ?? now - INTERVAL);
+      this.previousTick = now;
+      if (elapsed > 2 * INTERVAL || elapsed <= 0) return false;
       const api = this.api;
-      if (activity(api.agents(), api.terminals(), api.machines(), api.panes()) !== 'moving') {
+      const moving = activity(api.agents(), api.terminals(), api.machines(), api.panes()) === 'moving';
+      const input = this.interventions[0];
+      if (input && (input !== 'depart' || moving)) {
+        this.interventions.shift();
+        const { state, events } = this.rules.advance(this.state, input);
+        this.state = state;
+        for (const event of events) if (event.type === 'action') this.action = event;
+        const records = events.filter(event => event.type === 'record');
+        if (records.length) await this.persistRecords(records);
+        else await this.save();
+        this.runtime.pending = null;
+        this.idleSince = moving ? null : now;
+        this.publishRuntime();
+        return true;
+      }
+      if (!this.state.run || this.state.run.complete) return false;
+      if (!moving) {
         this.idleSince ??= now;
         if (this.resting || now - this.idleSince < REST_DELAY) return false;
         this.resting = true;
+        this.publishRuntime();
         return true;
       }
       this.idleSince = null;
@@ -242,6 +338,7 @@ export class Expedition {
         try { await this.persistRecords(records); }
         catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
       }
+      this.publishRuntime();
       return true;
     } finally { this.ticking = false; }
   }
@@ -263,6 +360,8 @@ export class Expedition {
         }
         await this.api.writeTextFile(this.path, text, this.previous);
         this.previous = text;
+        this.runtime.saveText = this.previous;
+        this.runtime.backupText = this.backup;
         this.recovered = false;
         this.migrated = false;
       } catch (e) {
@@ -277,7 +376,11 @@ export class Expedition {
   async close() {
     this.closed = true;
     if (!this.ready) return;
-    if (this.persisting) await this.persisting;
-    if (this.state && !this.error && !this.readOnly) await this.save();
+    if (this.runtime.owner === this) {
+      if (this.persisting) await this.persisting;
+      if (this.state && !this.error && !this.readOnly) await this.save();
+      this.publishRuntime();
+      this.runtime.owner = null;
+    }
   }
 }

@@ -15,7 +15,13 @@ for (const mix of searchOnly.composition) { mix.encounters = 0; mix.searches = 1
 function sandbox(base = searchOnly) {
   const files = new Map(Object.entries({ table: base, theme }).map(([k, v]) => [`${home}/mods/herdr-delve/${k}.json`, JSON.stringify(v)]));
   const world = { time: 100, agents: [root], terminals: [], machines: [{ name: null, layout: 'ready' }], panes: [], writes: [], readFailures: new Set() };
+  const runtimes = new Map();
   const api = { appHome: () => home, now: () => world.time, seed: () => 42, prepareDirectory: async () => {},
+    runtime: directory => {
+      if (!runtimes.has(directory)) runtimes.set(directory, { owner: null, queue: [], pending: null, state: null,
+        action: null, records: null, error: null, resting: false, version: 0, heartbeat: 0 });
+      return runtimes.get(directory);
+    },
     agents: () => world.agents, terminals: () => world.terminals, machines: () => world.machines, panes: () => world.panes,
     readTextFile: async p => { if (world.readFailures.has(p)) throw new Error('native read limit'); return files.get(p) ?? null; },
     writeTextFile: async (p, text, expected) => {
@@ -26,9 +32,17 @@ function sandbox(base = searchOnly) {
   async function open() {
     const host = new Expedition(api);
     await host.open((ms, tick) => { world.interval = ms; world.tick = tick; });
+    const depart = host.depart.bind(host);
+    host.depart = async () => {
+      if (!depart()) return false;
+      world.time += world.interval;
+      await world.tick();
+      return true;
+    };
     return host;
   }
-  return { files, world, api, open, tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
+  return { files, world, api, open, restart: () => runtimes.clear(),
+    tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
 
 test('介入、步末、關閉才存；當機從最後一步邊界重開，正常關閉保留步中', async () => {
@@ -46,10 +60,12 @@ test('介入、步末、關閉才存；當機從最後一步邊界重開，正�
   expect(readRecords(s.files).map(record => record.kind)).toEqual(['composition', 'search']);
   await s.tick();
   expect(h.state.run.action).toBe(1);
+  s.restart();
   const afterCrash = await s.open();
   expect(afterCrash.state.run).toEqual(checkpoint.state.run);
   await s.tick();
   await afterCrash.close();
+  s.restart();
   const reopened = await s.open();
   expect(reopened.records).toEqual(readRecords(s.files));
 });
@@ -131,6 +147,7 @@ test('遭遇在步末存檔；重開後保留勝場紀錄與目前動作', async
   expect(readRecords(s.files).find(record => record.kind === 'win')).toBeDefined();
   const saved = JSON.parse(s.files.get(save));
   expect(saved.state.run.step).toBe(2);
+  s.restart();
   const reopened = await s.open();
   expect(reopened.records.find(record => record.kind === 'win')).toBeDefined();
   expect(reopened.action).toMatchObject({ type: 'action' });
@@ -142,6 +159,7 @@ test('存檔與紀錄分檔；主檔損壞時由備份復原並記錄原因', as
   expect(s.files.has(backup)).toBe(true);
   expect(JSON.parse(s.files.get(save)).records).toBeUndefined();
   s.files.set(save, '{broken');
+  s.restart();
   const recovered = await s.open();
   expect(recovered.error).toBeNull();
   expect(recovered.state.run).toEqual(JSON.parse(s.files.get(backup)).state.run);
@@ -230,7 +248,8 @@ test('不同 app home 使用各自的存檔', async () => {
   const other = new Expedition(api);
   await other.open((ms, tick) => { s.world.interval = ms; s.world.tick = tick; });
   expect(other.error).toBeNull();
-  await other.depart();
+  expect(other.depart()).toBe(true);
+  await s.tick();
   expect(s.files.has(`${home}/data/herdr-delve/save.json`)).toBe(false);
   expect(s.files.has('/tmp/other-fake-home/data/herdr-delve/save.json')).toBe(true);
 });
@@ -244,6 +263,7 @@ test('待寫紀錄在兩種當機點恢復，且不重複附加', async () => {
   s.files.set(save, JSON.stringify(saved));
   s.files.delete(recordsPath);
 
+  s.restart();
   const beforeLog = await s.open();
   expect(readRecords(s.files)).toHaveLength(1);
   expect(JSON.parse(s.files.get(save)).pendingRecords).toBeUndefined();
@@ -252,6 +272,7 @@ test('待寫紀錄在兩種當機點恢復，且不重複附加', async () => {
   pendingSave.pendingRecords = readRecords(s.files);
   s.files.set(save, JSON.stringify(pendingSave));
   const logBefore = s.files.get(recordsPath);
+  s.restart();
   const afterLog = await s.open();
   expect(s.files.get(recordsPath)).toBe(logBefore);
   expect(afterLog.records).toHaveLength(1);
@@ -337,4 +358,39 @@ test('備份無法讀取時保護有效主檔並唯讀', async () => {
   expect(s.files.get(save)).toBe(primary);
   expect(s.files.get(backup)).toBe(backupText);
   expect(s.world.writes).toEqual([]);
+});
+
+test('歇息時撤退仍由佇列受理；出發保留到下一次行進拍才套用', async () => {
+  const s = sandbox(), h = await s.open();
+  s.world.agents = [];
+  expect(h.intervene('depart')).toBe(true);
+  expect(h.state.run).toBeNull();
+  await s.tick();
+  expect(h.state.run).toBeNull();
+  s.world.agents = [root];
+  await s.tick();
+  expect(h.state.run).not.toBeNull();
+  s.world.agents = [];
+  expect(h.intervene('retreat')).toBe(true);
+  expect(h.intervene('retreat')).toBe(false);
+  expect(h.pendingIntervention).toBe('retreat');
+  await s.tick();
+  expect(h.state.run).toBeNull();
+  expect(h.state.currency).toBe(0);
+  expect(h.pendingIntervention).toBeNull();
+});
+
+test('不同 copy 的介入進入共享佇列，只有推進器在下一拍套用', async () => {
+  const s = sandbox(), leader = await s.open();
+  await leader.depart();
+  const follower = new Expedition(s.api);
+  await follower.open(() => {});
+  expect(follower.intervene('retreat')).toBe(true);
+  expect(leader.state.run).not.toBeNull();
+  s.world.time += s.world.interval;
+  await leader.tick();
+  expect(leader.state.run).toBeNull();
+  expect(leader.state.currency).toBe(0);
+  await follower.tick();
+  expect(follower.state.run).toBeNull();
 });

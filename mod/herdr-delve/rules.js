@@ -461,10 +461,19 @@ export function createRules({ table, areas }) {
       next.run = startRun(next, events);
       return { state: next, events };
     }
-    if ((input !== 'beat' && input !== 'retreat') || !state.run || state.run.complete) return { state, events: [] };
+    if (!state.run || state.run.complete) return { state, events: [] };
+    if (input === 'reserveRetreat' || input === 'cancelRetreat') {
+      if (input === 'reserveRetreat' && state.run.pendingRetreat) return { state, events: [] };
+      if (input === 'cancelRetreat' && !state.run.pendingRetreat) return { state, events: [] };
+      const next = clone(state);
+      next.run.pendingRetreat = input === 'reserveRetreat';
+      return { state: next, events: [] };
+    }
+    if (input !== 'beat' && input !== 'retreat') return { state, events: [] };
     const next = clone(state);
     const events = [];
-    if (input === 'retreat') {
+    if (input === 'retreat' || (input === 'beat' && next.run.pendingRetreat &&
+        next.run.step === areaOf(next.run.area).steps)) {
       const run = next.run;
       next.currency = (next.currency || 0) + run.gains;
       events.push({ type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,

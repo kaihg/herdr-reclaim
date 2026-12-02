@@ -418,3 +418,19 @@ test('撤退以全額結算並停在營地', () => {
   expect(state.run.gains).toBe(7);
   expect(events).toEqual([{ type: 'record', kind: 'end', outcome: 'retreat', area: 'z1a1', step: 2, settled: 7, rate: 1 }]);
 });
+
+test('預約撤退可在守門者步前取消；未取消則在出現前只全額結算一次', () => {
+  const rules = createRules(shipped);
+  const state = newState(42, shipped.table);
+  state.currency = 3;
+  state.run = { gains: 11, area: 'z1a1', step: shipped.areas.z1a1.steps };
+  const reserved = rules.advance(state, 'reserveRetreat').state;
+  const cancelled = rules.advance(reserved, 'cancelRetreat').state;
+  expect(cancelled.run.pendingRetreat).toBe(false);
+  const scheduled = rules.advance(state, 'reserveRetreat').state;
+  const ended = rules.advance(scheduled, 'beat');
+  expect(ended.state.run).toBeNull();
+  expect(ended.state.currency).toBe(14);
+  expect(ended.events.filter(event => event.kind === 'end')).toHaveLength(1);
+  expect(ended.events.find(event => event.kind === 'end').outcome).toBe('retreat');
+});
