@@ -17,7 +17,7 @@
   "sift": "主角撥開碎石，聽見底下的金屬聲。",
   "uncover": "主角沿著石縫摸索。",
   "gather": "主角收起找到的貨幣。",
-  "searchResult": "第 {step} 步 · 找到 {amount} 貨幣",
+  "searchResult": "第 {step} 步 · 找到 {amount} 貨幣{materials}",
   "attack": "{actor} 攻擊 {target}，造成 {value} 傷害",
   "heavy": "{actor} 揮出重擊，{target} 受到 {value} 傷害",
   "combo": "{actor} 連續出手，{target} 受到 {value} 傷害",
@@ -49,5 +49,10 @@
   "normal": "普通",
   "nightmare": "惡夢",
   "hell": "地獄",
-  "z1": "第一生態區"
+  "z1": "第一生態區",
+  "A": "藥草",
+  "B": "魂石",
+  "C": "獸皮",
+  "D": "鐵料",
+  "R": "寶石"
 }

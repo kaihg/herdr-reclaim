@@ -12,7 +12,13 @@ function hp(unit) {
 function interventionText(input) {
   if (/^lock:\d+$/.test(input)) return '切換夥伴鎖定';
   if (/^setCell:/.test(input)) return '選擇下一局格子';
+  if (/^buyTalent:/.test(input)) return '購買天賦';
   return ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
+}
+function talentName(effect) {
+  return ({ carry: '帶出 +1', scroll: '回城卷 +1', regen: '每步回復 +5%', catch: '捕捉率加成',
+    insight: '看穿尋常特質', storage: '倉庫上限增加', hp: '全隊血量 +8%', atk: '全隊攻擊 +8%',
+    spd: '全隊速度 +5%', all: '全隊三項能力 +6%' })[effect] || effect;
 }
 
 function actionText(game) {
@@ -39,16 +45,26 @@ function recordText(game, event) {
   if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
   const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
   const withCaptures = line => captures ? `${line}；${captures}` : line;
-  if (event.kind === 'end' && event.outcome === 'retreat') return withCaptures(`撤退：本局全額結算貨幣 ${event.settled}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`);
   if (event.kind === 'win') return withCaptures(text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
   if (event.kind === 'wipe') return withCaptures(text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
-  if (event.kind === 'search') return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount));
+  if (event.kind === 'search') {
+    const found = event.materials?.length ? `，素材 ${event.materials.map(code => text(code)).join('、')}` : '';
+    return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount))
+      .replaceAll('{materials}', found);
+  }
   if (event.kind === 'composition') return `${text(event.area)}：${text(event.composition)}`;
   if (event.kind === 'supply') return `${text(event.area)}・第 ${event.step} 步：使用回城卷，營地補給 ${game.content.table.scrollBeats} 拍`;
   if (event.kind === 'flee') return withCaptures(`${text(event.area)}・第 ${event.step} 步：纏鬥超過上限，怪物離開，沒有收穫`);
-  if (event.kind === 'end') return event.outcome === 'clear'
-    ? `通關：打倒最終守門者，結算貨幣 ${event.settled}${event.unlocked ? `，首次通關解鎖 ${cellTitle(game, event.unlocked)}` : ''}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`
-    : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
+  if (event.kind === 'end') {
+    const materials = Object.entries(event.settledMaterials || {}).filter(([, amount]) => amount > 0)
+      .map(([code, amount]) => `${text(code)} ${amount}`).join('、');
+    const materialText = materials ? `，素材 ${materials}` : '';
+    return event.outcome === 'clear'
+      ? `通關：打倒最終守門者，結算貨幣 ${event.settled}${materialText}${event.unlocked ? `，首次通關解鎖 ${cellTitle(game, event.unlocked)}` : ''}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`
+      : event.outcome === 'retreat'
+        ? withCaptures(`撤退：本局全額結算貨幣 ${event.settled}${materialText}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`)
+        : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）${materialText}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
+  }
   return text('searchResult');
 }
 
@@ -73,13 +89,15 @@ function campPage(game, narrow, view) {
   const text = game.content.text;
   const state = game.state, run = state.run;
   const page = v_flex().size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(12).gap(10);
-  const carryLimit = Math.min(game.content.table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
+  const carryLimit = Math.min(game.content.table.capture.maxCarry, 1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
+  const storageCapacity = game.content.table.capture.maxStorage + game.content.table.talents.storage
+    .slice(0, state.talents?.storage || 0).reduce((sum, node) => sum + node.capacity, 0);
   const menu = [
     ['next', '下一局', `${cellTitle(game, state.cell)}${game.pendingIntervention ? ' ⏳' : ''}`],
     ['mods', '修飾', '尚未開放'],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
-    ['talents', '天賦樹', '尚未開放'],
-    ['storage', '倉庫', `${state.storage.length}/${game.content.table.capture.maxStorage} 隻`],
+    ['talents', '天賦樹', `${Object.values(state.talents || {}).reduce((sum, value) => sum + (Number(value) || 0), 0)} 項已購`],
+    ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
   ];
   const select = key => campPageCommand(view, `selectCamp:${key}`);
   const item = (key, title, summary) => {
@@ -137,6 +155,35 @@ function campPage(game, narrow, view) {
           if (requestBatchRelease(view)) { task.notify(); return; }
           if (game.intervene('releaseBatch')) task.notify();
         })).child(armed ? `確定放生 ${count} 隻？再按一次` : '批次放生'));
+      }
+      return out;
+    }
+    if (section === 'talents') {
+      const out = v_flex().gap(8);
+      const mats = state.mats || {};
+      out.child(div().text_size(16).child('天賦樹'));
+      out.child(div().text_color(t.muted).child(`貨幣 ${state.currency || 0}　${['A', 'B', 'C', 'D', 'R'].map(code => `${text(code)} ${mats[code] || 0}`).join('　')}`));
+      const branches = [['team', '隊伍'], ['supply', '補給'], ['catch', '捕捉'], ['storage', '倉庫'], ['power', '戰力']];
+      for (const [branch, title] of branches) {
+        const nodes = game.content.table.talents[branch];
+        const bought = state.talents?.[branch] || 0;
+        const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
+        row.child(div().child(`${title}　${bought}/${nodes.length}`));
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i], owned = i < bought;
+          const price = `${node.currency} 金${node.material ? `・${text(node.material)} ${node.amount}` : ''}${node.gems ? `・${text('R')} ${node.gems}` : ''}`;
+          const nodeRow = h_flex().gap(6).child(div().child(`${owned ? '✓ ' : ''}${talentName(node.effect)}　${price}`));
+          if (!owned && i === bought) {
+            nodeRow.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+              if (game.intervene(`buyTalent:${branch}`)) task.notify();
+            })).child(game.pendingIntervention === `buyTalent:${branch}` ? '⏳ 購買' : '購買'));
+          }
+          row.child(nodeRow);
+          if (game.rejection?.what === `buyTalent:${branch}` && game.rejection.until > Date.now() && i === bought) {
+            row.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
+          }
+        }
+        out.child(row);
       }
       return out;
     }
@@ -330,7 +377,8 @@ export default class Delve extends View {
         for (const unit of units) {
           const member = unit.side === 'ally' ? run.team[unit.member] : null;
           const markers = [
-            unit.side === 'enemy' && !unit.gatekeeper ? `特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : '',
+            unit.side === 'enemy' && !unit.gatekeeper && (unit.traitTier > 1 || (g.state.talents?.catch || 0) >= 2)
+              ? `特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : '',
             unit.affixes?.length ? `詞綴：${unit.affixes.map(code => text(code)).join('、')}` : '',
           ].filter(Boolean).join('　');
           const row = div().child(`${member?.locked ? '🔒 ' : ''}${text(unit.sp)}${markers}　${hp(unit)}`);
@@ -352,6 +400,7 @@ export default class Delve extends View {
     scene.child(div().child(actionText(g)));
     page.child(scene)
       .child(div().child(`本局貨幣　${run.gains}`))
+      .child(div().text_color(t.muted).child(`本局素材　${['A', 'B', 'C', 'D', 'R'].filter(code => run.materials?.[code]).map(code => `${text(code)} ${run.materials[code]}`).join('　') || '尚無'}`))
       .child(div().text_color(t.muted).child(`隊伍 Lv ${run.level} · 經驗 ${run.xp} / ${Math.round(g.content.table.xp.need * Math.pow(run.level, g.content.table.xp.power))}`))
       .child(div().text_size(12).text_color(t.muted).child('最近紀錄'));
     const records = g.records.slice(-4);

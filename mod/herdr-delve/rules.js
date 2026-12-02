@@ -17,13 +17,15 @@ export function newState(seed, table) {
     storage: [{ id: 1, sp, trait: table.starter.trait, shiny: false, skills: table.species[sp].skills.slice(0, 2) }],
     carry: [1],
     dex: {},
-    talents: { catch: 0 },
+    mats: { A: 0, B: 0, C: 0, D: 0, R: 0 },
+    talents: { team: 0, supply: 0, catch: 0, storage: 0, power: 0 },
     cleared: [],
     unlocked: [firstCell],
     cell: firstCell,
     run: null,
   };
 }
+
 
 
 // One beat is one action; a step ends only on a record. Combat is fully derived
@@ -77,7 +79,7 @@ export function createRules({ table, areas }) {
     return values;
   }
 
-  function stats(level, sp, trait, gatekeeper = false) {
+  function stats(level, sp, trait, gatekeeper = false, state = null) {
     const entity = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     const role = table.roleStat[entity.role];
     const areaStat = areaList[entity.area].stat;
@@ -91,6 +93,12 @@ export function createRules({ table, areas }) {
     if (fx?.hp) hp *= fx.hp;
     if (fx?.atk) atk *= fx.atk;
     if (fx?.spd) spd *= fx.spd;
+    const purchased = Math.min(table.talents.power.length, Math.max(0, state?.talents?.power || 0));
+    for (const node of table.talents.power.slice(0, purchased)) {
+      if (node.effect === 'hp' || node.effect === 'all') hp *= 1 + node.bonus;
+      if (node.effect === 'atk' || node.effect === 'all') atk *= 1 + node.bonus;
+      if (node.effect === 'spd' || node.effect === 'all') spd *= 1 + node.bonus;
+    }
     return { hp, atk, spd };
   }
 
@@ -111,17 +119,20 @@ export function createRules({ table, areas }) {
     const ids = new Set(state.carry);
     const carried = state.storage.filter(ind => ids.has(ind.id)).slice(0, carryLimit(state));
     const team = carried.map(ind => {
-      const st = stats(1, ind.sp, ind.trait);
+      const st = stats(1, ind.sp, ind.trait, false, state);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
     const { area, plan, mix } = mixArea(state, 0, selectedAreas);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
+    const scrollTalents = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'scroll').length;
     return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
-      step: 1, action: 0, gains: 0, complete: false, level: 1, xp: 0, team, plan, cur: null,
-      scrolls: table.baseScrolls, supply: 0, caught: [], difficulty, campChanged: false };
+      step: 1, action: 0, gains: 0, materials: { A: 0, B: 0, C: 0, D: 0, R: 0 },
+      complete: false, level: 1, xp: 0, team, plan, cur: null,
+      scrolls: table.baseScrolls + scrollTalents, supply: 0, caught: [], difficulty, campChanged: false,
+      modifierMultiplier: 1 };
   }
   function carryLimit(state) {
-    return Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
+    return Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
   }
 
   function speciesScore(sp, trait = null, skills = table.species[sp].skills) {
@@ -144,6 +155,32 @@ export function createRules({ table, areas }) {
     return state.storage.filter(ind => !ind.shiny && !ind.keep && !carried.has(ind.id)
       && ((ind.traitTier || 1) <= 1 || best.get(`${ind.sp}:${ind.trait}`)?.id !== ind.id)).map(ind => ind.id);
   }
+  function talentCommand(state, input) {
+    const match = /^buyTalent:(team|supply|catch|storage|power)$/.exec(input);
+    if (!match) return null;
+    if (state.run) return { state, events: [{ type: 'reject', what: input, why: '行進中不能購買天賦；變更只影響下一局' }] };
+    const branch = match[1], rank = state.talents?.[branch] || 0;
+    const node = table.talents[branch][rank];
+    if (!node) return { state, events: [{ type: 'reject', what: input, why: '天賦已買滿' }] };
+    const mats = state.mats || { A: 0, B: 0, C: 0, D: 0, R: 0 };
+    if ((state.currency || 0) < node.currency) {
+      return { state, events: [{ type: 'reject', what: input, why: `貨幣不足：還差 ${node.currency - (state.currency || 0)} 金` }] };
+    }
+    if (node.material && (mats[node.material] || 0) < node.amount) {
+      return { state, events: [{ type: 'reject', what: input, why: `素材不足 ${node.material}：還差 ${node.amount - (mats[node.material] || 0)}` }] };
+    }
+    if (node.gems && (mats.R || 0) < node.gems) {
+      return { state, events: [{ type: 'reject', what: input, why: `寶石不足：還差 ${node.gems - (mats.R || 0)}` }] };
+    }
+    const next = clone(state);
+    next.mats ||= { A: 0, B: 0, C: 0, D: 0, R: 0 };
+    next.currency -= node.currency;
+    if (node.material) next.mats[node.material] -= node.amount;
+    if (node.gems) next.mats.R -= node.gems;
+    next.talents[branch] = rank + 1;
+    return { state: next, events: [{ type: 'action', code: 'buyTalent', branch, rank: rank + 1 }] };
+  }
+
 
   function storageCommand(state, input) {
     const match = /^(keep|release):(\d+)$/.exec(input);
@@ -184,7 +221,7 @@ export function createRules({ table, areas }) {
   }
 
   function makeUnit(state, side, sp, level, trait, hp, skills, member, gatekeeper = false, difficulty = 'normal') {
-    const st = stats(level, sp, trait, gatekeeper);
+    const st = stats(level, sp, trait, gatekeeper, side === 'ally' ? state : null);
     const ratio = st.hp ? hp / st.hp : 1;
     const species = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     const layer = difficultyFor(table, difficulty) || difficultyFor(table, 'normal');
@@ -271,7 +308,25 @@ export function createRules({ table, areas }) {
     const amount = Math.round(search.base * (search.minFactor + rand(state) * (search.maxFactor - search.minFactor))
       * (difficultyFor(table, run.difficulty)?.currency || 1));
     run.gains += amount;
-    events.push({ type: 'record', kind: 'search', step: run.step, area: run.area, amount });
+    const found = [];
+    run.materials ||= { A: 0, B: 0, C: 0, D: 0, R: 0 };
+    const materials = table.materials;
+    const difficulty = /^affix/.test(run.difficulty) ? 'hell' : run.difficulty;
+    const affixLevel = /^affix(\d+)$/.exec(run.difficulty);
+    const gemChance = materials.gemChance[difficulty] + (affixLevel ? Number(affixLevel[1]) * materials.gemChance.affixStep : 0);
+    if (rand(state) < gemChance) {
+      run.materials[materials.rare]++;
+      found.push(materials.rare);
+    } else if (rand(state) < materials.searchChance) {
+      const [zone] = cellParts(run.cell);
+      const primary = materials.zonePrimary[zone] || [];
+      const secondary = materials.ordinary.filter(code => !primary.includes(code));
+      const pool = rand(state) < materials.primaryChance && primary.length ? primary : secondary;
+      const material = pool[Math.floor(rand(state) * pool.length)];
+      run.materials[material]++;
+      found.push(material);
+    }
+    events.push({ type: 'record', kind: 'search', step: run.step, area: run.area, amount, materials: found });
     endStep(state, events);
   }
 
@@ -282,14 +337,18 @@ export function createRules({ table, areas }) {
       run.level++;
       events.push({ type: 'level', level: run.level });
       for (const member of run.team) {
-        const st = stats(run.level, member.sp, member.trait);
+        const st = stats(run.level, member.sp, member.trait, false, state);
         if (member.alive) member.hp = Math.min(st.hp, (member.hp / member.maxHp) * st.hp);
         else member.hp = 0;
         member.maxHp = st.hp;
       }
     }
     for (const member of run.team) {
-      if (member.alive) member.hp = Math.min(member.maxHp, member.hp + member.maxHp * table.combat.regen);
+      if (member.alive) {
+        const regenNodes = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'regen').length;
+        const regen = Math.min(0.4, table.combat.regen + 0.05 * regenNodes);
+        member.hp = Math.min(member.maxHp, member.hp + member.maxHp * regen);
+      }
     }
     run.cur = null;
     if (run.step >= area.steps) {
@@ -306,9 +365,20 @@ export function createRules({ table, areas }) {
     } else { run.step++; run.action = 0; }
   }
 
+  function settleMaterials(state, run, outcome) {
+    state.mats ||= { A: 0, B: 0, C: 0, D: 0, R: 0 };
+    const rate = (outcome === 'death' ? table.deathSettlement : 1) * (run.modifierMultiplier || 1);
+    const settled = {};
+    for (const code of [...table.materials.ordinary, table.materials.rare]) {
+      settled[code] = Math.floor((run.materials?.[code] || 0) * rate);
+      state.mats[code] = (state.mats[code] || 0) + settled[code];
+    }
+    return settled;
+  }
   function finishRun(state, events, outcome) {
     const run = state.run;
     const settled = outcome === 'death' ? Math.floor(run.gains * table.deathSettlement) : run.gains;
+    const settledMaterials = settleMaterials(state, run, outcome);
     const catches = settleCaptures(state, run);
     state.currency = (state.currency || 0) + settled;
     let unlockedCell = null;
@@ -325,7 +395,7 @@ export function createRules({ table, areas }) {
       }
     }
     const record = { type: 'record', kind: 'end', outcome, cell: run.cell, unlocked: unlockedCell,
-      area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 };
+      area: run.area, step: run.step, settled, settledMaterials, rate: outcome === 'death' ? table.deathSettlement : 1 };
     if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
     events.push(record);
     if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
@@ -536,7 +606,8 @@ export function createRules({ table, areas }) {
       const dex = state.dex?.[unit.sp];
       const known = dex?.caught;
       const stronger = (weakestByRole.get(species.role)?.score ?? Infinity) < speciesScore(unit.sp);
-      return canTake || !known || unit.traitTier > 1 || unit.shiny || stronger;
+      return canTake || !known || unit.traitTier > 1 || unit.shiny || stronger
+        || (state.talents?.catch >= 2 && unit.traitTier === 1);
     });
     return eligible.sort((a, b) => a.hp - b.hp)[0] || null;
   }
@@ -548,8 +619,9 @@ export function createRules({ table, areas }) {
     target.captureAttempted = true;
     const rarity = table.rarity[table.species[target.sp].rarity];
     const lost = 1 - target.hp / target.maxHp;
-    const talent = Math.min(table.capture.talentBonus.length, Math.max(0, state.talents?.catch || 0));
-    const bonus = table.capture.talentBonus.slice(0, talent).reduce((sum, value) => sum + value, 0);
+    const catchNodes = table.talents.catch.slice(0, state.talents?.catch || 0);
+    const bonusCount = catchNodes.filter(node => node.effect === 'catch').length;
+    const bonus = table.capture.talentBonus.slice(0, bonusCount).reduce((sum, value) => sum + value, 0);
     const chance = Math.min(table.capture.maxChance, rarity.capture * (table.capture.baseHealthFactor + table.capture.lostHealthFactor * lost) * (1 + bonus));
     events.push({ type: 'action', code: 'captureAttempt', target: target.sp });
     if (randCapture(state) >= chance) return false;
@@ -563,7 +635,7 @@ export function createRules({ table, areas }) {
       id: state.nextId++, sp: target.sp, trait, traitTier, shiny,
       skills, affix: null, keep: false,
     };
-    const memberStats = stats(run.level, target.sp, trait);
+    const memberStats = stats(run.level, target.sp, trait, false, state);
     const healthRatio = Math.max(table.capture.healthFloor, target.hp / target.maxHp);
     const captured = { ...individual, hp: memberStats.hp * healthRatio, maxHp: memberStats.hp, alive: true, locked: false };
     if (!Array.isArray(run.caught)) run.caught = [];
@@ -609,7 +681,9 @@ export function createRules({ table, areas }) {
 
   function settleCaptures(state, run) {
     const captured = Array.isArray(run.caught) ? run.caught : [];
-    const room = Math.max(0, table.capture.maxStorage - state.storage.length);
+    const capacity = table.capture.maxStorage + table.talents.storage.slice(0, state.talents?.storage || 0)
+      .reduce((sum, node) => sum + node.capacity, 0);
+    const room = Math.max(0, capacity - state.storage.length);
     const stored = Math.min(room, captured.length);
     state.storage.push(...captured.slice(0, stored));
     return { stored, missed: captured.length - stored };
@@ -702,6 +776,8 @@ export function createRules({ table, areas }) {
 
   function advance(state, input) {
     if (typeof input === 'string') {
+      const talent = talentCommand(state, input);
+      if (talent) return talent;
       const operation = storageCommand(state, input);
       if (operation) return operation;
     }
@@ -748,10 +824,11 @@ export function createRules({ table, areas }) {
     if (input === 'retreat' || (input === 'beat' && next.run.pendingRetreat &&
         next.run.step === areaOf(next.run.area).steps)) {
       const run = next.run;
+      const settledMaterials = settleMaterials(next, run, 'retreat');
       const catches = settleCaptures(next, run);
       next.currency = (next.currency || 0) + run.gains;
       const record = { type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,
-        settled: run.gains, rate: 1 };
+        settled: run.gains, settledMaterials, rate: 1 };
       if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
       if (run.cur?.captures?.length) record.captures = run.cur.captures;
       events.push(record);

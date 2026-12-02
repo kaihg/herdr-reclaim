@@ -1,7 +1,9 @@
 import { ladderCells } from './ladder.js';
 
 export function campView(state, table, areas, layer) {
-  const carryLimit = Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
+  const carryLimit = Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
+  const storageCapacity = table.capture.maxStorage + table.talents.storage.slice(0, state.talents?.storage || 0)
+    .reduce((sum, node) => sum + node.capacity, 0);
   const cells = ladderCells(table, areas);
   const current = cells.findIndex(cell => cell === (state.run?.cell || state.cell));
   const frontier = cells.find(cell => !state.cleared.includes(cell)) || cells[cells.length - 1];
@@ -9,7 +11,7 @@ export function campView(state, table, areas, layer) {
   for (let i = 1; i <= table.difficulty.affixPool.length; i++) layers.push(`affix${i}`);
   return {
     carrySummary: `${state.carry.length}/${carryLimit}`,
-    storageSummary: `${state.storage.length}/${table.capture.maxStorage}`,
+    storageSummary: `${state.storage.length}/${storageCapacity}`,
     cells,
     frontier,
     nextCell: cells[Math.max(0, current + 1)] || frontier,

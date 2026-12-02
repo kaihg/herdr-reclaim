@@ -46,7 +46,7 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
   const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess', 'storageFull']);
   function register(value, path) {
     code(value, path);
@@ -120,6 +120,40 @@ export function loadContent(table, theme) {
   num(table.baseScrolls, 'table.baseScrolls', { integer: true, min: 0 });
   num(table.deathSettlement, 'table.deathSettlement', { min: 0, max: 1 });
   for (const k of ['scrollBeats', 'fightCap']) num(table[k], `table.${k}`, { positive: true, integer: true, min: 1 });
+  const materials = table.materials;
+  object(materials, 'table.materials');
+  list(materials.ordinary, 'table.materials.ordinary').forEach((value, i) => {
+    if (!['A', 'B', 'C', 'D'].includes(value)) invalid(`table.materials.ordinary[${i}]`, '未知素材代號');
+    codes.add(value);
+  });
+  if (materials.rare !== 'R') invalid('table.materials.rare', '稀有素材代號必須是 R');
+  codes.add(materials.rare);
+  num(materials.searchChance, 'table.materials.searchChance', { min: 0, max: 1 });
+  num(materials.primaryChance, 'table.materials.primaryChance', { min: 0, max: 1 });
+  fields(materials.gemChance, 'table.materials.gemChance', ['normal', 'nightmare', 'hell', 'affixStep']);
+  for (const key of ['normal', 'nightmare', 'hell', 'affixStep']) num(materials.gemChance[key], `table.materials.gemChance.${key}`, { min: 0, max: 1 });
+  const zonePrimary = materials.zonePrimary;
+  object(zonePrimary, 'table.materials.zonePrimary');
+  for (const [zone, primary] of Object.entries(zonePrimary)) {
+    list(primary, `table.materials.zonePrimary.${zone}`).forEach((value, i) => {
+      if (!materials.ordinary.includes(value)) invalid(`table.materials.zonePrimary.${zone}[${i}]`, '未知素材代號');
+    });
+  }
+  const talents = table.talents;
+  object(talents, 'table.talents');
+  fields(talents, 'table.talents', ['team', 'supply', 'catch', 'storage', 'power']);
+  for (const branch of ['team', 'supply', 'catch', 'storage', 'power']) {
+    list(talents[branch], `table.talents.${branch}`).forEach((node, i) => {
+      const path = `table.talents.${branch}[${i}]`;
+      object(node, path);
+      num(node.currency, `${path}.currency`, { positive: true });
+      if (node.material !== undefined) {
+        if (!materials.ordinary.includes(node.material)) invalid(`${path}.material`, '未知素材代號');
+        num(node.amount, `${path}.amount`, { positive: true, integer: true });
+      }
+      if (node.gems !== undefined) num(node.gems, `${path}.gems`, { positive: true, integer: true });
+    });
+  }
   list(table.actions, 'table.actions').forEach((value, i) => register(value, `table.actions[${i}]`));
 
   const comb = table.combat;

@@ -486,3 +486,28 @@ test('接縫 B：空帶出命令由宿主排隊，規則拒絕並保留原因', 
   expect(h.rejection).toMatchObject({ what: 'setCarry:', why: '帶出名單至少要有一隻' });
   await h.close();
 });
+
+test('AC6 接縫 B：購買天賦透過 nextCommand 字串排隊、下一拍扣款並存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.currency = 1100;
+  expect(h.intervene('buyTalent:team')).toBe(true);
+  expect(h.pendingIntervention).toBe('buyTalent:team');
+  await s.tick();
+  expect(h.state.talents.team).toBe(1);
+  expect(h.state.currency).toBe(0);
+  expect(JSON.parse(s.files.get(save)).state.talents.team).toBe(1);
+  await h.close();
+});
+
+test('AC7 接縫 B：天賦不足拒絕保留原因四秒後清除且存檔未扣款', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('buyTalent:team')).toBe(true);
+  await s.tick();
+  expect(h.rejection).toMatchObject({ what: 'buyTalent:team', why: '貨幣不足：還差 1100 金' });
+  expect(h.rejection.until).toBe(s.world.time + 4000);
+  expect(h.state.talents.team).toBe(0);
+  expect(JSON.parse(s.files.get(save)).state.currency).toBe(0);
+  await s.tick(4000);
+  expect(h.rejection).toBeNull();
+  await h.close();
+});

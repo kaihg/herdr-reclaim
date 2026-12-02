@@ -30,6 +30,47 @@
   "scrollBeats": 6,
   "fightCap": 150,
   "deathSettlement": 0.7,
+  "materials": {
+    "ordinary": ["A", "B", "C", "D"],
+    "rare": "R",
+    "searchChance": 0.3,
+    "primaryChance": 0.85,
+    "gemChance": { "normal": 0.002, "nightmare": 0.005, "hell": 0.01, "affixStep": 0.003 },
+    "zonePrimary": { "z1": ["A", "B"] }
+  },
+  "talents": {
+    "team": [
+      { "currency": 1100, "effect": "carry" },
+      { "currency": 8100, "material": "C", "amount": 9, "gems": 2, "effect": "carry" }
+    ],
+    "supply": [
+      { "currency": 700, "effect": "scroll" },
+      { "currency": 2700, "material": "A", "amount": 6, "effect": "regen" },
+      { "currency": 7200, "material": "A", "amount": 12, "effect": "scroll" },
+      { "currency": 14400, "material": "A", "amount": 15, "gems": 3, "effect": "regen" }
+    ],
+    "catch": [
+      { "currency": 550, "effect": "catch" },
+      { "currency": 2250, "material": "B", "amount": 6, "effect": "insight" },
+      { "currency": 6300, "material": "B", "amount": 12, "effect": "catch" },
+      { "currency": 12600, "material": "B", "amount": 15, "gems": 3, "effect": "catch" }
+    ],
+    "storage": [
+      { "currency": 900, "effect": "storage", "capacity": 20 },
+      { "currency": 3600, "material": "D", "amount": 6, "effect": "storage", "capacity": 20 },
+      { "currency": 8100, "material": "D", "amount": 12, "effect": "storage", "capacity": 30 },
+      { "currency": 13500, "material": "D", "amount": 15, "gems": 3, "effect": "storage", "capacity": 30 }
+    ],
+    "power": [
+      { "currency": 1350, "effect": "hp", "bonus": 0.08 },
+      { "currency": 3600, "material": "A", "amount": 6, "effect": "atk", "bonus": 0.08 },
+      { "currency": 7200, "material": "B", "amount": 9, "effect": "spd", "bonus": 0.05 },
+      { "currency": 11700, "material": "C", "amount": 12, "effect": "hp", "bonus": 0.08 },
+      { "currency": 18000, "material": "D", "amount": 15, "effect": "atk", "bonus": 0.08 },
+      { "currency": 25200, "material": "A", "amount": 18, "effect": "spd", "bonus": 0.05 },
+      { "currency": 36000, "material": "B", "amount": 21, "gems": 5, "effect": "all", "bonus": 0.06 }
+    ]
+  },
   "areas": [
     { "code": "z1a1", "steps": 15, "level": 1, "stat": 1.0, "species": ["z1s01", "z1s02", "z1s03"], "gatekeeper": "z1g1", "size": [[1, 65], [2, 30], [3, 5]] },
     { "code": "z1a2", "steps": 15, "level": 4, "stat": 1.04, "species": ["z1s04", "z1s05", "z1s06"], "gatekeeper": "z1g2", "size": [[1, 45], [2, 40], [3, 15]] },

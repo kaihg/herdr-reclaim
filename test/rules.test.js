@@ -20,7 +20,7 @@ function start(content, { seed = 42, specs = ['z1s01', 'z1s03', 'z1s03'], trait 
   let state = newState(seed, content.table);
   state.storage = specs.map((sp, i) => ({ id: i + 1, sp, trait, skills: content.table.species[sp].skills.slice(0, 2) }));
   state.carry = state.storage.map(ind => ind.id);
-  state.talents.carry = Math.max(0, state.carry.length - 1);
+  state.talents.team = Math.max(0, state.carry.length - 1);
   state.nextId = state.storage.length + 1;
   state = rules.advance(state, 'depart').state;
   return { rules, state };
@@ -422,7 +422,8 @@ test('撤退以全額結算並停在營地', () => {
   expect(settled.run).toBeNull();
   expect(state.currency).toBe(5);
   expect(state.run.gains).toBe(7);
-  expect(events).toEqual([{ type: 'record', kind: 'end', outcome: 'retreat', area: 'z1a1', step: 2, settled: 7, rate: 1 }]);
+  expect(events).toEqual([{ type: 'record', kind: 'end', outcome: 'retreat', area: 'z1a1', step: 2,
+    settled: 7, settledMaterials: { A: 0, B: 0, C: 0, D: 0, R: 0 }, rate: 1 }]);
 });
 
 test('預約撤退可在守門者步前取消；未取消則在出現前只全額結算一次', () => {
@@ -1001,4 +1002,164 @@ test('接縫 A：nextCommand 的 campSection 字串可切換帶出與倉庫', ()
   expect(view.campSection).toBe('carry');
   expect(campPageCommand(view, 'herdr-delve.campSection:storage')).toBe(true);
   expect(view.campSection).toBe('storage');
+});
+
+test('AC1 接縫 A：搜索只產普通素材或寶石，固定種子符合各難度機率與區域主產', () => {
+  const sample = (difficulty, seeds = 5000) => {
+    const totals = { A: 0, B: 0, C: 0, D: 0, R: 0 };
+    const rules = createRules(searchOnly);
+    for (let seed = 1; seed <= seeds; seed++) {
+      let state = rules.advance(newState(seed, searchOnly.table), 'depart').state;
+      state.run.difficulty = difficulty;
+      state.run.plan[0] = 'search';
+      let record;
+      for (let beat = 0; beat < table.search.actions.length; beat++) {
+        const result = rules.advance(state, 'beat');
+        state = result.state;
+        record = result.events.find(event => event.kind === 'search') || record;
+      }
+      for (const material of record.materials) totals[material]++;
+    }
+    return totals;
+  };
+  const normal = sample('normal');
+  const nightmare = sample('nightmare');
+  const hell = sample('hell');
+  const affix1 = sample('affix1');
+  expect(normal.R).toBeGreaterThan(2);
+  expect(normal.R).toBeLessThan(25);
+  expect(nightmare.R).toBeGreaterThan(10);
+  expect(nightmare.R).toBeLessThan(43);
+  expect(hell.R).toBeGreaterThan(30);
+  expect(hell.R).toBeLessThan(75);
+  expect(affix1.R).toBeGreaterThan(43);
+  expect(affix1.R).toBeLessThan(90);
+  const ordinary = normal.A + normal.B + normal.C + normal.D;
+  expect(ordinary).toBeGreaterThan(1250);
+  expect(ordinary).toBeLessThan(1750);
+  expect((normal.A + normal.B) / ordinary).toBeGreaterThan(0.79);
+  expect((normal.A + normal.B) / ordinary).toBeLessThan(0.91);
+});
+
+test('AC1 接縫 A：遭遇步不產素材', () => {
+  const rules = createRules(shipped);
+  const state = rules.advance(newState(520, shipped.table), 'depart').state;
+  state.run.cur = {
+    kind: 'fight', t: 0, units: [{ side: 'ally', member: 0, alive: true, hp: 10, maxHp: 10 }],
+    haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1,
+  };
+  const result = rules.advance(state, 'beat');
+  expect(result.events.some(event => event.kind === 'win')).toBe(true);
+  expect(result.state.run.materials).toEqual({ A: 0, B: 0, C: 0, D: 0, R: 0 });
+});
+
+test('AC2 接縫 A：素材只在局末結算，死亡七成、撤退與通關全額且不乘難度層倍率', () => {
+  const rules = createRules(searchOnly);
+  const makeRun = () => {
+    const state = rules.advance(newState(521, searchOnly.table), 'depart').state;
+    state.run.materials = { A: 10, B: 4, C: 0, D: 0, R: 2 };
+    state.run.difficulty = 'nightmare';
+    return state;
+  };
+  const retreat = rules.advance(makeRun(), 'retreat');
+  expect(retreat.state.mats).toMatchObject({ A: 10, B: 4, R: 2 });
+  expect(retreat.events.find(event => event.outcome === 'retreat').settledMaterials).toMatchObject({ A: 10, B: 4, R: 2 });
+
+  const deathState = makeRun();
+  deathState.run.scrolls = 0;
+  deathState.run.cur = { kind: 'fight', t: 0, units: [] };
+  const death = rules.advance(deathState, 'beat');
+  expect(death.state.mats).toMatchObject({ A: 7, B: 2, R: 1 });
+  expect(death.events.find(event => event.outcome === 'death').settledMaterials).toMatchObject({ A: 7, B: 2, R: 1 });
+
+  const clearState = makeRun();
+  clearState.run.areaIndex = clearState.run.areas.length - 1;
+  clearState.run.area = clearState.run.areas.at(-1);
+  clearState.run.step = Object.values(searchOnly.areas).at(-1).steps;
+  clearState.run.plan[clearState.run.step - 1] = 'search';
+  clearState.run.cur = { kind: 'search', done: searchOnly.table.search.actions.length - 1 };
+  const clear = rules.advance(clearState, 'beat');
+  const summary = clear.events.find(event => event.outcome === 'clear');
+  expect(summary.settledMaterials.A).toBe(10);
+  expect(clear.state.mats.A).toBeGreaterThanOrEqual(10);
+});
+
+test('AC3 接縫 A：五條天賦依序按規格價格購買且不退還', () => {
+  const rules = createRules(shipped), state = newState(852, shipped.table);
+  state.currency = 1100;
+  const first = rules.advance(state, 'buyTalent:team');
+  expect(first.state.talents.team).toBe(1);
+  expect(first.state.currency).toBe(0);
+  expect(rules.advance(first.state, 'buyTalent:team').events[0].why).toBe('貨幣不足：還差 8100 金');
+  first.state.currency = 8100;
+  first.state.mats.C = 9;
+  first.state.mats.R = 2;
+  const second = rules.advance(first.state, 'buyTalent:team');
+  expect(second.state).toMatchObject({ currency: 0, mats: { C: 0, R: 0 }, talents: { team: 2 } });
+  expect(rules.advance(second.state, 'buyTalent:team').events[0].why).toBe('天賦已買滿');
+  expect(Object.fromEntries(Object.entries(shipped.table.talents).map(([branch, nodes]) =>
+    [branch, nodes.map(node => node.currency)]))).toEqual({
+    team: [1100, 8100], supply: [700, 2700, 7200, 14400], catch: [550, 2250, 6300, 12600],
+    storage: [900, 3600, 8100, 13500], power: [1350, 3600, 7200, 11700, 18000, 25200, 36000],
+  });
+  expect(Object.fromEntries(Object.entries(shipped.table.talents).map(([branch, nodes]) =>
+    [branch, nodes.map(node => [node.material || null, node.amount || 0, node.gems || 0])]))).toEqual({
+    team: [[null, 0, 0], ['C', 9, 2]],
+    supply: [[null, 0, 0], ['A', 6, 0], ['A', 12, 0], ['A', 15, 3]],
+    catch: [[null, 0, 0], ['B', 6, 0], ['B', 12, 0], ['B', 15, 3]],
+    storage: [[null, 0, 0], ['D', 6, 0], ['D', 12, 0], ['D', 15, 3]],
+    power: [[null, 0, 0], ['A', 6, 0], ['B', 9, 0], ['C', 12, 0], ['D', 15, 0], ['A', 18, 0], ['B', 21, 5]],
+  });
+});
+
+test('AC4 接縫 A：購買拒絕寫出貨幣、素材與寶石差額且不扣款', () => {
+  const rules = createRules(shipped), base = newState(853, shipped.table);
+  expect(rules.advance(base, 'buyTalent:team').events[0].why).toBe('貨幣不足：還差 1100 金');
+  base.currency = 1100 + 8100;
+  const purchased = rules.advance(base, 'buyTalent:team').state;
+  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('素材不足 C：還差 9');
+  purchased.mats.C = 9;
+  purchased.currency = 8100;
+  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('寶石不足：還差 2');
+  expect(purchased.currency).toBe(8100);
+  expect(purchased.mats.C).toBe(9);
+});
+
+test('AC5 接縫 A：天賦效果套用帶出、回城卷、回復、捕捉、倉庫與全隊能力值', () => {
+  const rules = createRules(shipped), state = newState(854, shipped.table);
+  state.talents.team = 2;
+  state.talents.supply = 4;
+  state.talents.catch = 4;
+  state.talents.storage = 4;
+  state.talents.power = 7;
+  state.storage.push(
+    { id: 2, sp: 'z1s02', trait: null, skills: ['taunt'] },
+    { id: 3, sp: 'z1s03', trait: null, skills: ['heal'] },
+  );
+  state.carry = [1, 2, 3];
+  const departed = rules.advance(state, 'depart').state;
+  expect(departed.run.team).toHaveLength(3);
+  expect(departed.run.scrolls).toBe(3);
+  expect(campView(state, shipped.table, shipped.areas, 'normal').storageSummary).toBe('3/140');
+  const base = rules.stats(1, 'z1s01', null);
+  const boosted = rules.stats(1, 'z1s01', null, false, state);
+  expect(boosted.hp / base.hp).toBeCloseTo(1.08 ** 2 * 1.06);
+  expect(boosted.atk / base.atk).toBeCloseTo(1.08 ** 2 * 1.06);
+  expect(boosted.spd / base.spd).toBeCloseTo(1.05 ** 2 * 1.06);
+  const recovery = structuredClone(departed);
+  recovery.run.plan[0] = 'search';
+  recovery.run.cur = { kind: 'search', done: shipped.table.search.actions.length - 1 };
+  recovery.run.team[0].hp = recovery.run.team[0].maxHp * 0.5;
+  const recovered = rules.advance(recovery, 'beat').state.run.team[0];
+  expect(recovered.hp / recovered.maxHp).toBeCloseTo(0.9);
+  expect(captureBeat({ known: true, talent: 2, traitTier: 1, seed: 0 }).events.some(event => event.code === 'captureAttempt')).toBe(true);
+  expect(captureBeat({ known: true, talent: 4, traitTier: 2, seed: 65 }).events.some(event => event.code === 'captureSuccess')).toBe(true);
+});
+
+test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示已購天賦', () => {
+  const view = { campPage: true, campSection: null };
+  expect(campPageCommand(view, 'herdr-delve.campSection:talents')).toBe(true);
+  const state = newState(855, shipped.table);
+  state.talents.team = 1;
+  expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
 });

@@ -293,10 +293,11 @@ export class Expedition {
     const storage = typeof input === 'string' && /^(?:keep|release):\d+$/.test(input);
     const batch = input === 'releaseBatch';
     const carry = typeof input === 'string' && /^setCarry:(?:\d+(?:,\d+)*)?$/.test(input);
+    const talent = typeof input === 'string' && /^buyTalent:(?:team|supply|catch|storage|power)$/.test(input);
     if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
-    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell && !storage && !batch && !carry) return false;
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell && !storage && !batch && !carry && !talent) return false;
     if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5)))
-      : storage || batch || carry ? false : !cell && state.run === null) return false;
+      : talent ? false : storage || batch || carry ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
     this.runtime.queue.push(input);
