@@ -7,7 +7,7 @@ export function newState(seed, table) {
   const sp = table.starter.species;
   return {
     currency: 0,
-    rules: 1,
+    rules: 2,
     rng: seed >>> 0,
     nextId: 2,
     storage: [{ id: 1, sp, trait: table.starter.trait, skills: table.species[sp].skills.slice(0, 2) }],
@@ -461,12 +461,17 @@ export function createRules({ table, areas }) {
       next.run = startRun(next, events);
       return { state: next, events };
     }
-    if (input !== 'beat' || !state.run || state.run.complete) return { state, events: [] };
+    if ((input !== 'beat' && input !== 'retreat') || !state.run || state.run.complete) return { state, events: [] };
     const next = clone(state);
     const events = [];
-    beat(next, events);
+    if (input === 'retreat') {
+      const run = next.run;
+      next.currency = (next.currency || 0) + run.gains;
+      events.push({ type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,
+        settled: run.gains, rate: 1 });
+      next.run = null;
+    } else beat(next, events);
     return { state: next, events };
   }
-
   return { advance, stats, typeMult, xpNeed };
 }

@@ -4,16 +4,73 @@ import { createRules, newState } from './rules.js';
 
 const INTERVAL = 2000;
 const REST_DELAY = 5000;
+const RULES_VERSION = 2;
+const SAVE_LIMIT = 512 * 1024;
+const READ_LIMIT = 1024 * 1024;
+
+function byteLength(text) {
+  let size = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) size++;
+    else if (code < 0x800) size += 2;
+    else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length
+      && text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+      size += 4;
+      i++;
+    } else size += 3;
+  }
+  return size;
+}
+
+function checkSize(text, limit, label) {
+  const size = byteLength(text);
+  if (size > limit) throw new Error(`${label}超過 ${limit === SAVE_LIMIT ? '512 KiB' : '1 MiB'}（${size} bytes）`);
+}
+
+function parseSave(text, path) {
+  if (text === null) return null;
+  checkSize(text, READ_LIMIT, '讀取存檔');
+  let saved;
+  try { saved = JSON.parse(text); }
+  catch (e) { throw new Error(`${path}：${e.message}`); }
+  const state = saved?.state;
+  if (!state || !Number.isInteger(state.rules)) throw new Error(`${path}：無法辨識存檔規則版本`);
+  if (state.rules <= RULES_VERSION) {
+    if (!Number.isFinite(state.currency) || !Array.isArray(state.storage) || !Array.isArray(state.carry)) {
+      throw new Error(`${path}：永久進度資料格式錯誤`);
+    }
+    if (state.run != null && (!Number.isFinite(state.run.gains)
+      || (state.rules === RULES_VERSION && (!Array.isArray(state.run.team) || !Array.isArray(state.run.plan))))) {
+      throw new Error(`${path}：本局進度資料格式錯誤`);
+    }
+    if (state.rules < RULES_VERSION && !Array.isArray(saved.records)) {
+      throw new Error(`${path}：舊版紀錄格式錯誤`);
+    }
+  }
+  if (state.rules <= RULES_VERSION && saved.pendingRecords !== undefined && !Array.isArray(saved.pendingRecords)) {
+    throw new Error(`${path}：待寫紀錄格式錯誤`);
+  }
+  return saved;
+}
 
 export class Expedition {
   constructor(api) {
     this.api = api;
     this.directory = `${api.appHome()}/data/herdr-delve`;
     this.path = `${this.directory}/save.json`;
+    this.backupPath = `${this.path}.bak`;
+    this.recordsPath = `${this.directory}/records.jsonl`;
     this.records = [];
+    this.pendingRecords = null;
+    this.nextRecordId = 1;
+    this.writing = null;
+    this.persisting = null;
     this.resting = false;
-    this.closed = false;
     this.error = null;
+    this.readOnly = false;
+    this.closed = false;
+    this.ready = false;
   }
 
   async open(every) {
@@ -21,77 +78,197 @@ export class Expedition {
       this.content = await readContent(this.api);
       this.rules = createRules(this.content);
       await this.api.prepareDirectory(this.directory);
-      this.previous = await this.api.readTextFile(this.path);
-      if (this.previous === null) {
+      const readCandidate = async path => {
+        let text;
+        try { text = await this.api.readTextFile(path); }
+        catch (error) { return { text: null, saved: null, error, readError: true }; }
+        try { return { text, saved: parseSave(text, path), error: null, readError: false }; }
+        catch (error) { return { text, saved: null, error, readError: false }; }
+      };
+      const primary = await readCandidate(this.path);
+      const backup = await readCandidate(this.backupPath);
+      let saved = primary.saved, recovered = false;
+      if (primary.error) {
+        if (backup.error) throw new Error(`兩份存檔都無法讀取：${this.path}；${this.backupPath}：${backup.error.message}`);
+        if (!backup.saved) throw primary.error;
+        saved = backup.saved;
+        recovered = true;
+      } else if (saved === null) {
+        if (backup.error) throw backup.error;
+        if (backup.saved !== null) { saved = backup.saved; recovered = true; }
+      }
+      this.recovered = recovered;
+      if (primary.readError && saved) {
+        this.readOnly = true;
+        this.readOnlyMessage = `主存檔無法讀取，已改讀備份；目前唯讀：${this.path}`;
+      } else if (backup.readError && saved) {
+        this.readOnly = true;
+        this.readOnlyMessage = `備份存檔無法讀取；為保護現有進度，目前唯讀：${this.backupPath}`;
+      }
+      if (saved === null) {
         this.state = newState(this.api.seed(), this.content.table);
+        this.state.rules = RULES_VERSION;
       } else {
-        const saved = JSON.parse(this.previous);
-        if (saved.state?.rules !== 1 || !Array.isArray(saved.records)) throw new Error('無法辨識存檔');
         this.state = saved.state;
-        if (!Array.isArray(this.state.storage) || !Array.isArray(this.state.carry)) {
-          const base = newState(this.api.seed(), this.content.table);
-          this.state.storage = base.storage;
-          this.state.carry = base.carry;
-        }
-        if (this.state.run && (!Array.isArray(this.state.run.team) || !Array.isArray(this.state.run.plan))) this.state.run = null;
-        this.records = saved.records;
         this.action = saved.action;
+        this.checkpoint = saved.checkpoint || 0;
+        this.pendingRecords = Array.isArray(saved.pendingRecords) ? saved.pendingRecords : null;
+        if (this.state.rules > RULES_VERSION) {
+          this.readOnly = true;
+          this.newerRules = true;
+          this.readOnlyMessage = `存檔由較新版規則建立；目前為唯讀，請使用較新版 mod：${this.path}`;
+        } else if (this.state.rules < RULES_VERSION && !this.readOnly) {
+          this.state = { ...this.state, rules: RULES_VERSION };
+          if (this.state.run) {
+            const settled = this.state.run.gains;
+            this.state.currency += settled;
+            this.state.run = null;
+            this.migrationRecord = { type: 'record', kind: 'migration', message: '規則已更新，本局以撤退結算', settled };
+          }
+          this.migrated = true;
+        }
+      }
+
+      this.previous = primary.text;
+      this.backup = backup.text;
+      const log = await this.api.readTextFile(this.recordsPath);
+      if (log !== null) {
+        checkSize(log, READ_LIMIT, '讀取紀錄');
+        this.logPrevious = log;
+        this.records = log.split('\n').filter(Boolean).map(line => JSON.parse(line));
+      } else this.logPrevious = null;
+      for (const record of this.records) if (Number.isInteger(record.id)) this.nextRecordId = Math.max(this.nextRecordId, record.id + 1);
+      if (this.closed) return;
+      if (primary.readError && recovered && !this.newerRules) {
+        const message = `主存檔無法讀取，已改讀備份；目前唯讀：${this.path}`;
+        if (!this.records.some(record => record.kind === 'recovery' && record.message === message)) {
+          await this.writeRecords([{ type: 'record', kind: 'recovery', message, id: this.nextRecordId++ }]);
+        }
+      }
+      const pending = this.pendingRecords ? [...this.pendingRecords] : [];
+      if (!this.records.length && Array.isArray(saved?.records)) pending.push(...saved.records);
+      if (!this.readOnly && recovered) {
+        pending.push({ type: 'record', kind: 'recovery', message: `主檔損壞，已改讀備份：${this.path}` });
+        this.recovered = true;
+      }
+      if (!this.readOnly && this.migrationRecord) pending.push(this.migrationRecord);
+      if (!this.readOnly) {
+        if (pending.length) {
+          const tagged = pending.map(event => ({ ...event, id: Number.isInteger(event.id) ? event.id : this.nextRecordId++ }));
+          this.nextRecordId = Math.max(this.nextRecordId, ...tagged.map(event => event.id + 1));
+          this.pendingRecords = tagged;
+          await this.save();
+          if (this.error) return;
+          await this.writeRecords(tagged);
+          this.pendingRecords = null;
+          await this.save();
+          if (this.error) return;
+        } else if (this.migrated || this.recovered) {
+          await this.save();
+          if (this.error) return;
+        }
       }
       if (this.closed) return;
       this.lastTick = this.api.now();
       every(INTERVAL, () => this.tick());
     } catch (e) {
       this.error = e.message.startsWith('內容表無法載入：') ? e.message : `存檔無法載入：${this.path}：${e.message}`;
+    } finally {
+      this.ready = true;
     }
+  }
+
+  async writeRecords(events) {
+    const ids = new Set(this.records.map(record => record.id).filter(Number.isInteger));
+    const pending = events.filter(event => !Number.isInteger(event.id) || !ids.has(event.id));
+    if (!pending.length) return;
+    const addition = pending.map(event => JSON.stringify(event)).join('\n') + '\n';
+    const text = (this.logPrevious || '') + addition;
+    checkSize(text, SAVE_LIMIT, '紀錄');
+    await this.api.writeTextFile(this.recordsPath, text, this.logPrevious);
+    this.logPrevious = text;
+    this.records.push(...pending);
+  }
+
+  async persistRecords(events) {
+    const persist = async () => {
+      try {
+        const pending = events.map(event => ({ ...event, id: Number.isInteger(event.id) ? event.id : this.nextRecordId++ }));
+        this.nextRecordId = Math.max(this.nextRecordId, ...pending.map(event => event.id + 1));
+        this.pendingRecords = pending;
+        await this.save();
+        if (this.error) return;
+        await this.writeRecords(pending);
+        this.pendingRecords = null;
+        await this.save();
+      } catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
+    };
+    const pending = this.persisting ? this.persisting.then(persist) : persist();
+    this.persisting = pending;
+    return pending.finally(() => { if (this.persisting === pending) this.persisting = null; });
   }
 
   async depart() {
-    if (this.closed || this.error || !this.state || this.state.run) return;
+    if (this.closed || this.error || this.readOnly || !this.state || this.state.run) return;
     const { state, events } = this.rules.advance(this.state, 'depart');
     this.state = state;
-    for (const event of events) if (event.type === 'record') this.records.push(event);
-    this.idleSince = this.api.now();
-    await this.save();
+    try {
+      await this.persistRecords(events.filter(event => event.type === 'record'));
+      this.idleSince = this.api.now();
+    } catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
   }
 
   async tick() {
-    if (this.closed || this.error) return false;
-    const now = this.api.now(), elapsed = now - this.lastTick;
-    this.lastTick = now;
-    if (elapsed > 2 * INTERVAL || elapsed <= 0 || !this.state.run || this.state.run.complete) return false;
-    const api = this.api;
-    if (activity(api.agents(), api.terminals(), api.machines(), api.panes()) !== 'moving') {
-      this.idleSince ??= now;
-      if (this.resting || now - this.idleSince < REST_DELAY) return false;
-      this.resting = true;
-      return true;
-    }
-    this.idleSince = null;
-    this.resting = false;
-    const { state, events } = this.rules.advance(this.state, 'beat');
-    this.state = state;
-    for (const event of events) {
-      if (event.type === 'action') this.action = event;
-      if (event.type === 'record') {
-        this.records.push(event);
-        await this.save();
+    if (this.closed || this.error || this.readOnly || this.ticking) return false;
+    this.ticking = true;
+    try {
+      const now = this.api.now(), elapsed = now - this.lastTick;
+      this.lastTick = now;
+      if (elapsed > 2 * INTERVAL || elapsed <= 0 || !this.state.run || this.state.run.complete) return false;
+      const api = this.api;
+      if (activity(api.agents(), api.terminals(), api.machines(), api.panes()) !== 'moving') {
+        this.idleSince ??= now;
+        if (this.resting || now - this.idleSince < REST_DELAY) return false;
+        this.resting = true;
+        return true;
       }
-    }
-    return true;
+      this.idleSince = null;
+      this.resting = false;
+      const { state, events } = this.rules.advance(this.state, 'beat');
+      this.state = state;
+      for (const event of events) if (event.type === 'action') this.action = event;
+      const records = events.filter(event => event.type === 'record');
+      if (records.length) {
+        try { await this.persistRecords(records); }
+        catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
+      }
+      return true;
+    } finally { this.ticking = false; }
   }
 
   save() {
-    const text = JSON.stringify({ state: this.state, records: this.records, action: this.action });
+    if (this.readOnly) return Promise.resolve();
     const write = async () => {
-      if (this.error || text === this.previous) return;
+      if (this.error) return;
+      const payload = { state: this.state, action: this.action };
+      if (this.pendingRecords?.length) payload.pendingRecords = this.pendingRecords;
+      const text = JSON.stringify(payload);
       try {
+        checkSize(text, SAVE_LIMIT, '存檔');
+        if (text === this.previous) return;
+        if (!this.recovered && this.previous !== null) {
+          checkSize(this.previous, SAVE_LIMIT, '備份存檔');
+          await this.api.writeTextFile(this.backupPath, this.previous, this.backup);
+          this.backup = this.previous;
+        }
         await this.api.writeTextFile(this.path, text, this.previous);
         this.previous = text;
+        this.recovered = false;
+        this.migrated = false;
       } catch (e) {
         this.error = `存檔無法寫入：${this.path}：${e.message}`;
       }
     };
-    // Start immediately when idle (close has a bounded lifetime), serialize overlapping checkpoints.
     const pending = this.writing ? this.writing.then(write) : write();
     this.writing = pending;
     return pending.finally(() => { if (this.writing === pending) this.writing = null; });
@@ -99,6 +276,8 @@ export class Expedition {
 
   async close() {
     this.closed = true;
-    if (this.state && !this.error) await this.save();
+    if (!this.ready) return;
+    if (this.persisting) await this.persisting;
+    if (this.state && !this.error && !this.readOnly) await this.save();
   }
 }

@@ -406,3 +406,15 @@ test('規則引擎不依賴 structuredClone（herdr QuickJS 沒有）', () => {
     globalThis.structuredClone = original;
   }
 });
+
+test('撤退以全額結算並停在營地', () => {
+  const state = newState(42, shipped.table);
+  state.currency = 5;
+  state.run = { gains: 7, area: 'z1a1', step: 2 };
+  const { state: settled, events } = createRules(shipped).advance(state, 'retreat');
+  expect(settled.currency).toBe(12);
+  expect(settled.run).toBeNull();
+  expect(state.currency).toBe(5);
+  expect(state.run.gains).toBe(7);
+  expect(events).toEqual([{ type: 'record', kind: 'end', outcome: 'retreat', area: 'z1a1', step: 2, settled: 7, rate: 1 }]);
+});

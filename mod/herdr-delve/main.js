@@ -24,6 +24,8 @@ function actionText(game) {
 function recordText(game, event) {
   const text = game.content.text;
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
+  if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
+  if (event.kind === 'end' && event.outcome === 'retreat') return `撤退：本局全額結算貨幣 ${event.settled}`;
   if (event.kind === 'win') return text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
   if (event.kind === 'wipe') return text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
   if (event.kind === 'search') return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount));
@@ -91,6 +93,7 @@ export default class Delve extends View {
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const run = g.state?.run;
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
+    if (g.readOnly) page.child(div().child(g.readOnlyMessage || '存檔由較新版規則建立；目前為唯讀，請使用較新版 mod。'));
     const text = g.content.text;
     const narrow = this.narrow;
     const route = div().flex().flex_wrap().gap(6);
@@ -112,6 +115,9 @@ export default class Delve extends View {
         .child(div().text_color(t.muted).child(names ? `帶出：${names}` : '倉庫裡還沒有夥伴。'))
         .child(div().id('depart').self_start().px(16).py(6).rounded(4).bg(t.solid).text_color(t.solid_foreground)
           .cursor_pointer().on_click((_e, click) => click.spawn(task => this.depart(task))).child('出發'));
+      for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {
+        page.child(div().text_color(t.muted).child(recordText(g, event)));
+      }
       return page;
     }
     const area = g.content.areas[run.area];

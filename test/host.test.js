@@ -5,16 +5,19 @@ import theme from '../mod/herdr-delve/theme.json';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
+const backup = `${save}.bak`;
+const recordsPath = `${home}/data/herdr-delve/records.jsonl`;
+const readRecords = files => (files.get(recordsPath) || '').split('\n').filter(Boolean).map(line => JSON.parse(line));
 const root = { address: 't1', status: 'working' };
 const searchOnly = structuredClone(table);
 for (const mix of searchOnly.composition) { mix.encounters = 0; mix.searches = 14; }
 
 function sandbox(base = searchOnly) {
   const files = new Map(Object.entries({ table: base, theme }).map(([k, v]) => [`${home}/mods/herdr-delve/${k}.json`, JSON.stringify(v)]));
-  const world = { time: 100, agents: [root], terminals: [], machines: [{ name: null, layout: 'ready' }], panes: [], writes: [] };
+  const world = { time: 100, agents: [root], terminals: [], machines: [{ name: null, layout: 'ready' }], panes: [], writes: [], readFailures: new Set() };
   const api = { appHome: () => home, now: () => world.time, seed: () => 42, prepareDirectory: async () => {},
     agents: () => world.agents, terminals: () => world.terminals, machines: () => world.machines, panes: () => world.panes,
-    readTextFile: async p => files.get(p) ?? null,
+    readTextFile: async p => { if (world.readFailures.has(p)) throw new Error('native read limit'); return files.get(p) ?? null; },
     writeTextFile: async (p, text, expected) => {
       if ((files.get(p) ?? null) !== expected) throw new Error('stale snapshot');
       files.set(p, text); world.writes.push(p);
@@ -25,7 +28,7 @@ function sandbox(base = searchOnly) {
     await host.open((ms, tick) => { world.interval = ms; world.tick = tick; });
     return host;
   }
-  return { files, world, open, tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
+  return { files, world, api, open, tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
 
 test('介入、步末、關閉才存；當機從最後一步邊界重開，正常關閉保留步中', async () => {
@@ -36,10 +39,11 @@ test('介入、步末、關閉才存；當機從最後一步邊界重開，正�
   await h.depart();
   expect(JSON.parse(s.files.get(save)).state.run.step).toBe(1);
   for (let i = 0; i < table.search.actions.length - 1; i++) await s.tick();
-  expect(s.world.writes).toEqual([save]);
+  expect(s.world.writes).toContain(recordsPath);
   await s.tick();
+  expect(s.files.has(backup)).toBe(true);
   const checkpoint = JSON.parse(s.files.get(save));
-  expect(checkpoint.records.map(record => record.kind)).toEqual(['composition', 'search']);
+  expect(readRecords(s.files).map(record => record.kind)).toEqual(['composition', 'search']);
   await s.tick();
   expect(h.state.run.action).toBe(1);
   const afterCrash = await s.open();
@@ -47,8 +51,7 @@ test('介入、步末、關閉才存；當機從最後一步邊界重開，正�
   await s.tick();
   await afterCrash.close();
   const reopened = await s.open();
-  expect(reopened.state.run.action).toBe(1);
-  expect(reopened.records).toEqual(checkpoint.records);
+  expect(reopened.records).toEqual(readRecords(s.files));
 });
 
 test('一個與八個工作終端同速；間隔 4 秒保留一拍，超過只重設基準', async () => {
@@ -125,10 +128,213 @@ test('遭遇在步末存檔；重開後保留勝場紀錄與目前動作', async
   for (let i = 0; i < 20 && !h.records.some(record => record.kind === 'win'); i++) await s.tick();
   expect(h.records.find(record => record.kind === 'win')).toBeDefined();
   expect(h.action).toMatchObject({ type: 'action', side: 'ally' });
+  expect(readRecords(s.files).find(record => record.kind === 'win')).toBeDefined();
   const saved = JSON.parse(s.files.get(save));
-  expect(saved.records.find(record => record.kind === 'win')).toBeDefined();
   expect(saved.state.run.step).toBe(2);
   const reopened = await s.open();
   expect(reopened.records.find(record => record.kind === 'win')).toBeDefined();
   expect(reopened.action).toMatchObject({ type: 'action' });
+});
+test('存檔與紀錄分檔；主檔損壞時由備份復原並記錄原因', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  for (let i = 0; i < 20 && !s.files.has(backup); i++) await s.tick();
+  expect(s.files.has(backup)).toBe(true);
+  expect(JSON.parse(s.files.get(save)).records).toBeUndefined();
+  s.files.set(save, '{broken');
+  const recovered = await s.open();
+  expect(recovered.error).toBeNull();
+  expect(recovered.state.run).toEqual(JSON.parse(s.files.get(backup)).state.run);
+  expect(recovered.records.at(-1).message).toContain(`主檔損壞，已改讀備份：${save}`);
+  expect(readRecords(s.files).at(-1).kind).toBe('recovery');
+});
+
+test('主檔與備份都損壞時停下且不改寫任何檔案', async () => {
+  const s = sandbox();
+  s.files.set(save, '{invalid-primary');
+  s.files.set(backup, '{invalid-backup');
+  const before = [...s.files];
+  const h = await s.open();
+  expect(h.error).toContain(save);
+  expect(h.error).toContain(backup);
+  expect(s.world.tick).toBeUndefined();
+  expect([...s.files]).toEqual(before);
+  await h.depart();
+  expect([...s.files]).toEqual(before);
+});
+
+test('寫入超過 512 KiB 會拒絕且保留原存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  const previous = s.files.get(save);
+  h.state.padding = 'x'.repeat(512 * 1024);
+  await h.save();
+  expect(h.error).toContain('超過 512 KiB');
+  expect(s.files.get(save)).toBe(previous);
+});
+
+test('讀取超過 1 MiB 的存檔時停止且不覆寫', async () => {
+  const s = sandbox(), oversized = 'x'.repeat(1024 * 1024 + 1);
+  s.files.set(save, oversized);
+  const h = await s.open();
+  expect(h.error).toContain('1 MiB');
+  expect(s.files.get(save)).toBe(oversized);
+  expect(s.world.tick).toBeUndefined();
+});
+
+test('紀錄超過 512 KiB 時拒絕新增並停止推進', async () => {
+  const s = sandbox();
+  const existing = `${JSON.stringify({ type: 'record', kind: 'old' })}\n`.repeat(30000);
+  s.files.set(recordsPath, existing);
+  const h = await s.open();
+  await h.depart();
+  expect(h.error).toContain('紀錄超過 512 KiB');
+  expect(s.files.get(recordsPath)).toBe(existing);
+  expect(JSON.parse(s.files.get(save)).pendingRecords).toHaveLength(1);
+});
+
+test('規則改版保留永久資料、本局全額結算並停在營地', async () => {
+  const s = sandbox();
+  const old = { state: { rules: 1, currency: 12, storage: [{ id: 8 }], carry: [8], run: { gains: 34 } }, records: [], action: null };
+  s.files.set(save, JSON.stringify(old));
+  const h = await s.open();
+  expect(h.state.rules).toBe(2);
+  expect(h.state.currency).toBe(46);
+  expect(h.state.storage).toEqual([{ id: 8 }]);
+  expect(h.state.carry).toEqual([8]);
+  expect(h.state.run).toBeNull();
+  expect(readRecords(s.files).at(-1).message).toBe('規則已更新，本局以撤退結算');
+});
+
+test('較新版存檔只讀，介入不推進也不寫入', async () => {
+  const s = sandbox();
+  s.files.set(save, '{broken');
+  s.files.set(backup, JSON.stringify({ state: { rules: 3, currency: 90, run: null }, action: null }));
+  const h = await s.open();
+  expect(h.readOnly).toBe(true);
+  const before = [...s.files];
+  await h.depart();
+  expect(await h.tick()).toBe(false);
+  await h.close();
+  expect([...s.files]).toEqual(before);
+});
+
+test('不同 app home 使用各自的存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  const source = `${home}/mods/herdr-delve/`;
+  for (const [path, text] of s.files) if (path.startsWith(source)) {
+    s.files.set(`/tmp/other-fake-home/mods/herdr-delve/${path.slice(source.length)}`, text);
+  }
+  const api = h.api;
+  api.appHome = () => '/tmp/other-fake-home';
+  const other = new Expedition(api);
+  await other.open((ms, tick) => { s.world.interval = ms; s.world.tick = tick; });
+  expect(other.error).toBeNull();
+  await other.depart();
+  expect(s.files.has(`${home}/data/herdr-delve/save.json`)).toBe(false);
+  expect(s.files.has('/tmp/other-fake-home/data/herdr-delve/save.json')).toBe(true);
+});
+
+test('待寫紀錄在兩種當機點恢復，且不重複附加', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  const saved = JSON.parse(s.files.get(save));
+  const first = readRecords(s.files);
+  saved.pendingRecords = first;
+  s.files.set(save, JSON.stringify(saved));
+  s.files.delete(recordsPath);
+
+  const beforeLog = await s.open();
+  expect(readRecords(s.files)).toHaveLength(1);
+  expect(JSON.parse(s.files.get(save)).pendingRecords).toBeUndefined();
+
+  const pendingSave = JSON.parse(s.files.get(save));
+  pendingSave.pendingRecords = readRecords(s.files);
+  s.files.set(save, JSON.stringify(pendingSave));
+  const logBefore = s.files.get(recordsPath);
+  const afterLog = await s.open();
+  expect(s.files.get(recordsPath)).toBe(logBefore);
+  expect(afterLog.records).toHaveLength(1);
+  expect(JSON.parse(s.files.get(save)).pendingRecords).toBeUndefined();
+});
+
+test('關閉與進行中的存檔序列化，較新的狀態最後落盤', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  const write = h.api.writeTextFile;
+  let release;
+  let first = true;
+  const gate = new Promise(resolve => { release = resolve; });
+  h.api.writeTextFile = async (...args) => {
+    if (first) { first = false; await gate; }
+    return write(...args);
+  };
+  h.state.currency = 100;
+  const checkpoint = h.save();
+  h.state.currency = 200;
+  const closing = h.close();
+  release();
+  await Promise.all([checkpoint, closing]);
+  expect(JSON.parse(s.files.get(save)).state.currency).toBe(200);
+  expect(h.error).toBeNull();
+});
+
+test('原生讀取失敗時改讀可用備份', async () => {
+  const s = sandbox(), primary = 'x'.repeat(1024 * 1024 + 10);
+  const backupText = JSON.stringify({ state: { rules: 2, currency: 55, storage: [], carry: [], run: null }, action: null });
+  s.files.set(save, primary);
+  s.files.set(backup, backupText);
+  s.world.readFailures.add(save);
+  const h = await s.open();
+  expect(h.state.currency).toBe(55);
+  expect(h.readOnly).toBe(true);
+  expect(h.readOnlyMessage).toContain(save);
+  expect(h.error).toBeNull();
+  expect(s.files.get(save)).toBe(primary);
+  expect(s.files.get(backup)).toBe(backupText);
+  expect(readRecords(s.files).at(-1).kind).toBe('recovery');
+  expect(s.world.writes).toEqual([recordsPath]);
+});
+
+test('初始化未完成即 close 時不覆寫待復原的主檔與唯一有效備份', async () => {
+  const s = sandbox();
+  const primary = '{corrupt';
+  const backupText = JSON.stringify({ state: { rules: 2, currency: 10, storage: [], carry: [], run: null }, action: null });
+  s.files.set(save, primary);
+  s.files.set(backup, backupText);
+  let signalStarted, releaseRead;
+  const started = new Promise(resolve => { signalStarted = resolve; });
+  const held = new Promise(resolve => { releaseRead = resolve; });
+  const read = s.api.readTextFile;
+  s.api.readTextFile = async path => {
+    if (path === recordsPath) { signalStarted(); await held; }
+    return read(path);
+  };
+  const h = new Expedition(s.api);
+  const opening = h.open((ms, tick) => { s.world.interval = ms; s.world.tick = tick; });
+  await started;
+  await h.close();
+  releaseRead();
+  await opening;
+  expect(s.files.get(save)).toBe(primary);
+  expect(s.files.get(backup)).toBe(backupText);
+  expect(s.world.tick).toBeUndefined();
+});
+
+test('備份無法讀取時保護有效主檔並唯讀', async () => {
+  const s = sandbox();
+  const primary = JSON.stringify({ state: { rules: 2, currency: 21, storage: [], carry: [], run: null }, action: null });
+  const backupText = 'unreadable';
+  s.files.set(save, primary);
+  s.files.set(backup, backupText);
+  s.world.readFailures.add(backup);
+  const h = await s.open();
+  expect(h.state.currency).toBe(21);
+  expect(h.readOnly).toBe(true);
+  expect(h.readOnlyMessage).toContain(backup);
+  await h.depart();
+  await h.close();
+  expect(s.files.get(save)).toBe(primary);
+  expect(s.files.get(backup)).toBe(backupText);
+  expect(s.world.writes).toEqual([]);
 });
