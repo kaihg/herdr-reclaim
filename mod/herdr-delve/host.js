@@ -81,6 +81,7 @@ export class Expedition {
     this.error = null;
     this.readOnly = false;
     this.closed = false;
+    this.closing = false;
     this.ready = false;
     this.runtimeVersion = -1;
   }
@@ -91,6 +92,7 @@ export class Expedition {
     const runtime = this.runtime;
     if (runtime.error) return false;
     if (runtime.owner === this) { runtime.heartbeat = now; return true; }
+    if (runtime.owner?.closing) return false;
     if (!runtime.owner || runtime.owner.closed || now - runtime.heartbeat > 3 * INTERVAL) {
       runtime.owner = this;
       if (runtime.state) this.syncRuntime();
@@ -291,7 +293,7 @@ export class Expedition {
   depart() { return this.intervene('depart'); }
 
   async tick() {
-    if (this.closed || this.error || this.runtime.error || this.readOnly || this.ticking) return false;
+    if (this.closed || this.closing || this.error || this.runtime.error || this.readOnly || this.ticking) return false;
     this.ticking = true;
     try {
       const now = this.api.now();
@@ -374,13 +376,24 @@ export class Expedition {
   }
 
   async close() {
-    this.closed = true;
-    if (!this.ready) return;
-    if (this.runtime.owner === this) {
-      if (this.persisting) await this.persisting;
-      if (this.state && !this.error && !this.readOnly) await this.save();
-      this.publishRuntime();
-      this.runtime.owner = null;
+    if (this.closed || this.closing) return;
+    this.closing = true;
+    if (!this.ready) {
+      this.closed = true;
+      this.closing = false;
+      if (this.runtime.owner === this) this.runtime.owner = null;
+      return;
+    }
+    try {
+      if (this.runtime.owner === this) {
+        if (this.persisting) await this.persisting;
+        if (this.state && !this.error && !this.readOnly) await this.save();
+        this.publishRuntime();
+        this.runtime.owner = null;
+      }
+    } finally {
+      this.closed = true;
+      this.closing = false;
     }
   }
 }

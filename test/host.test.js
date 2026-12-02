@@ -279,9 +279,11 @@ test('待寫紀錄在兩種當機點恢復，且不重複附加', async () => {
   expect(JSON.parse(s.files.get(save)).pendingRecords).toBeUndefined();
 });
 
-test('關閉與進行中的存檔序列化，較新的狀態最後落盤', async () => {
+test('關閉與進行中的存檔序列化；推進器交接等到 close 完成', async () => {
   const s = sandbox(), h = await s.open();
   await h.depart();
+  const follower = new Expedition(s.api);
+  await follower.open(() => {});
   const write = h.api.writeTextFile;
   let release;
   let first = true;
@@ -294,6 +296,8 @@ test('關閉與進行中的存檔序列化，較新的狀態最後落盤', async
   const checkpoint = h.save();
   h.state.currency = 200;
   const closing = h.close();
+  s.world.time += s.world.interval;
+  expect(await follower.tick()).toBe(false);
   release();
   await Promise.all([checkpoint, closing]);
   expect(JSON.parse(s.files.get(save)).state.currency).toBe(200);
