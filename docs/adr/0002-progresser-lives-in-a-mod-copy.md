@@ -11,6 +11,6 @@
 
 ## Consequences
 
-- 推進器不是常駐的：herdr 這次啟動後，遊戲必須被顯示過一次才有 copy 在跑；因此「行進」的條件包含「這次開啟 herdr 後遊戲出現過」，而不是只有「app 開著」。狀態列放在預設 layout 裡可以讓這件事在實務上等於「開 app 就跑」。
+- 推進器不是常駐的：herdr 這次啟動後，遊戲必須被顯示過一次才有 copy 在跑；因此「行進」的條件包含「這次開啟 herdr 後遊戲出現過」，而不是只有「app 開著」。狀態列放在使用者自己顯示中的 layout 裡，可以讓這件事在實務上等於「開 app 就跑」；內建 `main` 唯讀、無法放入（見 [ADR 0004](0004-ship-as-mod-into-users-layout.md)）。
 - 推進器交接、原始碼 reload、`close()` 都只重設計時基準，不追趕；這與 [#64](https://github.com/kaihg/herdr-reclaim/issues/64) 的「中斷不追趕」同一個規則，所以交接不影響正確性，只影響流暢度。
 - 依賴的 herdr 生命週期事實（版本 0.1.16）：隱藏的 copy 與非當前 tab 的 timer 照跑；`close(cx)` 在 pane／tab／layout slot 消失與 app quit 時各給一次，清理最多 250 ms；存檔寫入是內容 CAS，過期寫入以原生 `Error` 拒絕。
