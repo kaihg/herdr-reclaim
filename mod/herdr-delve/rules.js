@@ -1,5 +1,8 @@
 const TYPE_COUNT = 6;
 
+
+// Herdr's QuickJS runtime has no deep-clone global; the state is JSON save data.
+const clone = value => JSON.parse(JSON.stringify(value));
 export function newState(seed, table) {
   const sp = table.starter.species;
   return {
@@ -386,12 +389,12 @@ export function createRules({ table, areas }) {
   function advance(state, input) {
     if (input === 'depart') {
       if (state.run) return { state, events: [] };
-      const next = structuredClone(state);
+      const next = clone(state);
       next.run = startRun(next);
       return { state: next, events: [] };
     }
     if (input !== 'beat' || !state.run || state.run.complete) return { state, events: [] };
-    const next = structuredClone(state);
+    const next = clone(state);
     const events = [];
     beat(next, events);
     return { state: next, events };

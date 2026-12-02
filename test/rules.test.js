@@ -318,3 +318,16 @@ test('能力值、定位倍率、稀有度與區域倍率全部來自內容表',
   const areaHit = area.rules.advance(area.state, 'beat').events.find(e => e.code === 'heavy');
   expect(areaHit.value).toBeCloseTo(baseHit.value * 2, 5);
 });
+
+test('規則引擎不依賴 structuredClone（herdr QuickJS 沒有）', () => {
+  const original = globalThis.structuredClone;
+  globalThis.structuredClone = undefined;
+  try {
+    const { rules, state } = start(searchOnly);
+    expect(state.run.step).toBe(1);
+    const next = rules.advance(state, 'beat');
+    expect(next.state.run.action).toBe(1);
+  } finally {
+    globalThis.structuredClone = original;
+  }
+});
