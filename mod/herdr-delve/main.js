@@ -124,7 +124,7 @@ function campPage(game, narrow, view) {
       const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
       row.child(div().child(`${text(zone)}・${/^affix\d+$/.test(view.campLayer) ? `詞綴層 ${view.campLayer.slice(5)}` : text(view.campLayer)}　${status}　${marker}`));
       if (game.rejection?.what === cell && game.rejection.until > Date.now()) {
-        row.child(div().text_color(t.error).child(`✕ ${game.rejection.why}`));
+        row.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
       }
       row.on_click((_e, click) => click.spawn(task => {
         if (game.intervene(`setCell:${cell}`)) task.notify();
