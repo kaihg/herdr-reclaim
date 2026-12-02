@@ -440,3 +440,16 @@ test('接縫 B：被拒的未解鎖格顯示原因並在四秒後清除', async 
   expect(h.rejection).toBeNull();
   await h.close();
 });
+test('到期 UI timer 可清除同一筆拒絕且不重複清除', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('setCell:z1:nightmare')).toBe(true);
+  await s.tick();
+  const rejection = h.rejection;
+  expect(rejection).toMatchObject({ what: 'z1:nightmare' });
+  s.world.agents = [];
+  s.world.time += 4000;
+  expect(h.clearRejection(rejection)).toBe(true);
+  expect(h.rejection).toBeNull();
+  expect(h.clearRejection(rejection)).toBe(false);
+  await h.close();
+});

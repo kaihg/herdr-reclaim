@@ -301,6 +301,13 @@ export class Expedition {
     return true;
   }
 
+  clearRejection(expected) {
+    if (this.closed || this.runtime.rejection !== expected || expected.until > this.api.now()) return false;
+    this.runtime.rejection = null;
+    this.runtime.version++;
+    return true;
+  }
+
   depart() { return this.intervene('depart'); }
 
   async tick() {

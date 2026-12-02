@@ -162,6 +162,7 @@ export default class Delve extends View {
     this.campPage = false;
     this.campSection = null;
     this.campLayer = 'normal';
+    this.rejectionTimer = null;
     this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile,
       now: Date.now, seed: () => Math.floor(Math.random() * 0x100000000),
       prepareDirectory: async path => {
@@ -172,7 +173,10 @@ export default class Delve extends View {
     if (checking()) return;
     cx.spawn(async task => {
       await this.game.open((ms, tick) => task.timer.every(ms, async timer => {
-        if (await tick() && !this.game.closed && appWindow()?.visible) timer.notify();
+        const rejection = this.game.rejection;
+        const changed = await tick();
+        const rejectionChanged = rejection !== this.game.rejection;
+        if (changed && !this.game.closed && (appWindow()?.visible || rejectionChanged)) timer.notify();
       }));
       if (!this.game.closed) task.notify();
     });
@@ -189,7 +193,7 @@ export default class Delve extends View {
   render(cx) {
     const g = this.game;
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
-    appWindow(); // Subscribe to visibility changes; hidden ticks don't request a paint.
+    appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.
     const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10)
       .on_size_change((size, sizeCx) => {
         const narrow = size.width < 560;
@@ -197,6 +201,16 @@ export default class Delve extends View {
       });
     if (g.error) return page.child(div().child(g.error));
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
+    const rejection = g.rejection;
+    if (rejection && this.rejectionTimer !== rejection) {
+      this.rejectionTimer = rejection;
+      cx.timer.after(Math.max(0, rejection.until - Date.now()), timer => {
+        if (this.rejectionTimer === rejection) this.rejectionTimer = null;
+        if (this.game.closed) return;
+        this.game.clearRejection(rejection);
+        timer.notify();
+      });
+    }
     const run = g.state?.run;
     const campActions = campControls(g.state);
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
