@@ -1,5 +1,5 @@
 import { View, div } from 'gpui-kit';
-import { v_flex } from 'gpui-base';
+import { h_flex, v_flex } from 'gpui-base';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
 
@@ -49,6 +49,7 @@ function encounterName(game, units) {
 
 export default class Delve extends View {
   init(_props, cx) {
+    this.narrow = false;
     this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile,
       now: Date.now, seed: () => Math.floor(Math.random() * 0x100000000),
       prepareDirectory: async path => {
@@ -81,13 +82,17 @@ export default class Delve extends View {
     const g = this.game;
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
     appWindow(); // Subscribe to visibility changes; hidden ticks don't request a paint.
-    const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10);
+    const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10)
+      .on_size_change((size, sizeCx) => {
+        const narrow = size.width < 560;
+        if (narrow !== this.narrow) { this.narrow = narrow; sizeCx.notify(); }
+      });
     if (g.error) return page.child(div().child(g.error));
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const run = g.state?.run;
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
     const text = g.content.text;
-    const narrow = (appWindow()?.viewport_size()?.width ?? 560) < 560;
+    const narrow = this.narrow;
     const route = div().flex().flex_wrap().gap(6);
     const routeNode = (label, active) => div().px(6).py(3).rounded(4)
       .bg(active ? t.accent : t.surface).text_color(active ? t.solid_foreground : t.foreground).child(label);
@@ -121,10 +126,14 @@ export default class Delve extends View {
       const enemies = cur.units.filter(unit => unit.side === 'enemy');
       const allies = cur.units.filter(unit => unit.side === 'ally');
       scene.child(div().child(`遭遇：${text(run.area)}・${encounterName(g, enemies)}`));
-      scene.child(div().text_color(t.muted).child('敵方'));
-      for (const unit of enemies) scene.child(div().child(`${text(unit.sp)}　${hp(unit)}`));
-      scene.child(div().text_color(t.muted).child('我方'));
-      for (const unit of allies) scene.child(div().child(`${text(unit.sp)}　${hp(unit)}`));
+      const side = (label, units) => {
+        const column = v_flex().gap(3);
+        column.child(div().text_color(t.muted).child(label));
+        for (const unit of units) column.child(div().child(`${text(unit.sp)}　${hp(unit)}`));
+        return column;
+      };
+      const sides = narrow ? v_flex().gap(6) : h_flex().gap(12);
+      scene.child(sides.child(side('敵方', enemies)).child(side('我方', allies)));
     } else {
       scene.child(div().text_color(t.muted).child('我方'));
       for (const member of run.team) scene.child(div().child(`${text(member.sp)}　${Math.max(0, Math.round(member.hp))} / ${Math.round(member.maxHp)}${member.alive ? '' : '（倒下）'}`));
