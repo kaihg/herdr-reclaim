@@ -40,6 +40,28 @@ export function campView(state, table, areas, layer) {
   };
 }
 
+export function campRejectionTarget(state, section, rejection) {
+  if (typeof rejection?.what !== 'string') return null;
+  if (section === 'carry') {
+    if (rejection.what === 'setCarry:') {
+      const lastId = state.carry[state.carry.length - 1];
+      return state.storage.some(individual => individual.id === lastId) ? lastId : null;
+    }
+    const match = /^setCarry:([\d,]+)$/.exec(rejection.what);
+    if (!match) return null;
+    const additions = match[1].split(',').map(Number).filter(id => !state.carry.includes(id));
+    if (additions.length !== 1) return null;
+    return state.storage.some(individual => individual.id === additions[0]) ? additions[0] : null;
+  }
+  if (section === 'storage') {
+    const match = /^release:(\d+)$/.exec(rejection.what);
+    if (!match) return null;
+    const id = Number(match[1]);
+    return state.carry.includes(id) && state.storage.some(individual => individual.id === id) ? id : null;
+  }
+  return null;
+}
+
 export function campSectionAfter(section, action, selected = null) {
   if (action === 'select') return selected;
   if (action === 'back') return null;

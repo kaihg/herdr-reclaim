@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campControls, campPageCommand, campView, requestBatchRelease } from './camp-view.js';
+import { campControls, campPageCommand, campRejectionTarget, campView, requestBatchRelease } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -102,6 +102,12 @@ function campPage(game, narrow, view) {
     if (section === 'carry' || section === 'storage') {
       const out = v_flex().gap(8);
       const carry = new Set(state.carry);
+      const rejection = game.rejection?.until > Date.now() ? game.rejection : null;
+      const rejectionTarget = campRejectionTarget(state, section, rejection);
+      out.child(div().text_size(16).child(section === 'carry' ? '帶出' : '倉庫'));
+      if (rejection && rejectionTarget === null) {
+        out.child(div().text_color(t.accent).child(`✕ ${rejection.why}`));
+      }
       for (const individual of state.storage) {
         const picked = carry.has(individual.id);
         const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? ' ✨' : ''}${individual.keep ? '・留著' : ''}`;
@@ -120,6 +126,9 @@ function campPage(game, narrow, view) {
           })).child('放生'));
         }
         out.child(row);
+        if (rejection && rejectionTarget === individual.id) {
+          out.child(div().text_color(t.accent).child(`✕ ${rejection.why}`));
+        }
       }
       if (section === 'storage') {
         const armed = view.releaseBatchUntil > Date.now();
@@ -129,7 +138,6 @@ function campPage(game, narrow, view) {
           if (game.intervene('releaseBatch')) task.notify();
         })).child(armed ? `確定放生 ${count} 隻？再按一次` : '批次放生'));
       }
-      if (game.rejection?.until > Date.now()) out.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
       return out;
     }
     if (section !== 'next') return div().child(`${menu.find(row => row[0] === section)?.[1]}：此票尚未實作`);

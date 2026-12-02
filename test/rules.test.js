@@ -4,8 +4,7 @@ import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
-import { campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
-import { campControls, campPageCommand } from '../mod/herdr-delve/camp-view.js';
+import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -924,6 +923,18 @@ test('接縫 A：帶出名單不可清空且上限拒絕並說明原因', () => 
   expect(full.state).toBe(state);
   expect(full.events).toEqual([{ type: 'reject', what: 'setCarry:1,2', why: '帶出數已滿' }]);
   expect(rules.advance(state, 'setCarry:1').state.carry).toEqual([1]);
+});
+
+test('營地帶出拒絕原因定位至最後一隻或超上限新增個體', () => {
+  const state = newState(84, shipped.table);
+  state.storage.push(
+    { id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] },
+    { id: 3, sp: 'z1s03', trait: 'quick', skills: ['heal'] },
+  );
+  const rejection = (what) => ({ what, why: '拒絕原因' });
+  expect(campRejectionTarget(state, 'carry', rejection('setCarry:'))).toBe(1);
+  expect(campRejectionTarget(state, 'carry', rejection('setCarry:1,2'))).toBe(2);
+  expect(campRejectionTarget(state, 'carry', rejection('setCarry:1,2,3'))).toBeNull();
 });
 
 test('接縫 A：帶出個體不可放生，出發從隊伍一級起算且局末仍在倉庫', () => {
