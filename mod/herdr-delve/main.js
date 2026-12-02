@@ -72,14 +72,9 @@ export default class Delve extends View {
     });
     cx.spawn(async task => {
       while (!this.game.closed) {
-        if (await nextCommand() === 'depart') await this.depart(task);
+        if (this.game.intervene(await nextCommand())) task.notify();
       }
     });
-  }
-
-  async depart(cx) {
-    await this.game.depart();
-    if (!this.game.closed) cx.notify();
   }
 
   async close() { await this.game.close(); }
@@ -116,8 +111,7 @@ export default class Delve extends View {
       if (g.pendingIntervention) return node.bg(t.surface).text_color(t.muted).child(label);
       return node.bg(t.solid).text_color(t.solid_foreground).cursor_pointer()
         .on_click((_e, click) => click.spawn(task => {
-          g.intervene(input);
-          task.notify();
+          if (g.intervene(input)) task.notify();
         })).child(label);
     };
     if (!run) {
