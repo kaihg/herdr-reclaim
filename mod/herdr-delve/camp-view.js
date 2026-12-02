@@ -1,12 +1,15 @@
 import { ladderCells } from './ladder.js';
 
 export function campView(state, table, areas, layer) {
+  const carryLimit = Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
   const cells = ladderCells(table, areas);
   const current = cells.findIndex(cell => cell === (state.run?.cell || state.cell));
   const frontier = cells.find(cell => !state.cleared.includes(cell)) || cells[cells.length - 1];
   const layers = table.difficulty.fixed.map(entry => entry.code);
   for (let i = 1; i <= table.difficulty.affixPool.length; i++) layers.push(`affix${i}`);
   return {
+    carrySummary: `${state.carry.length}/${carryLimit}`,
+    storageSummary: `${state.storage.length}/${table.capture.maxStorage}`,
     cells,
     frontier,
     nextCell: cells[Math.max(0, current + 1)] || frontier,
@@ -43,12 +46,6 @@ export function campSectionAfter(section, action, selected = null) {
   return section;
 }
 
-export function campControls(state) {
-  return { campPage: true, departure: state.run === null };
-}
-const campSections = new Set(['next', 'mods', 'carry', 'talents', 'storage']);
-const campLayers = new Set(['normal', 'nightmare', 'hell', 'affix1', 'affix2', 'affix3', 'affix4', 'affix5', 'affix6']);
-
 export function campPageCommand(view, command) {
   if (typeof command !== 'string') return false;
   const action = command.startsWith('herdr-delve.') ? command.slice('herdr-delve.'.length) : command;
@@ -65,8 +62,9 @@ export function campPageCommand(view, command) {
     view.campSection = campSectionAfter(view.campSection, 'back');
     return true;
   }
-  if (action.startsWith('selectCamp:')) {
-    const section = action.slice('selectCamp:'.length);
+  const sectionCommand = /^(?:selectCamp|campSection):(.+)$/.exec(action);
+  if (sectionCommand) {
+    const section = sectionCommand[1];
     if (!campSections.has(section)) return false;
     view.campSection = campSectionAfter(view.campSection, 'select', section);
     return true;
@@ -79,4 +77,20 @@ export function campPageCommand(view, command) {
   }
   return false;
 }
+
+export function requestBatchRelease(view, now = Date.now()) {
+  if (view.releaseBatchUntil > now) {
+    view.releaseBatchUntil = 0;
+    return false;
+  }
+  view.releaseBatchUntil = now + 4000;
+  return true;
+}
+
+export function campControls(state) {
+  return { campPage: true, departure: state.run === null };
+}
+const campSections = new Set(['next', 'mods', 'carry', 'talents', 'storage']);
+const campLayers = new Set(['normal', 'nightmare', 'hell', 'affix1', 'affix2', 'affix3', 'affix4', 'affix5', 'affix6']);
+
 

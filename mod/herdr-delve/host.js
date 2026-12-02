@@ -290,9 +290,13 @@ export class Expedition {
     const state = this.runtime.state || this.state;
     const lock = typeof input === 'string' && /^lock:\d+$/.test(input);
     const cell = typeof input === 'string' && /^setCell:.+$/.test(input);
+    const storage = typeof input === 'string' && /^(?:keep|release):\d+$/.test(input);
+    const batch = input === 'releaseBatch';
+    const carry = typeof input === 'string' && /^setCarry:(?:\d+(?:,\d+)*)?$/.test(input);
     if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
-    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell) return false;
-    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5))) : !cell && state.run === null) return false;
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell && !storage && !batch && !carry) return false;
+    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5)))
+      : storage || batch || carry ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
     this.runtime.queue.push(input);

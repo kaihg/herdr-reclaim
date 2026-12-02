@@ -21,6 +21,7 @@ function start(content, { seed = 42, specs = ['z1s01', 'z1s03', 'z1s03'], trait 
   let state = newState(seed, content.table);
   state.storage = specs.map((sp, i) => ({ id: i + 1, sp, trait, skills: content.table.species[sp].skills.slice(0, 2) }));
   state.carry = state.storage.map(ind => ind.id);
+  state.talents.carry = Math.max(0, state.carry.length - 1);
   state.nextId = state.storage.length + 1;
   state = rules.advance(state, 'depart').state;
   return { rules, state };
@@ -911,4 +912,82 @@ test('營地難度頁籤命令切換所選難度', () => {
 test('營地頁入口持續可用，且出發只在營地顯示', () => {
   expect(campControls({ run: null })).toEqual({ campPage: true, departure: true });
   expect(campControls({ run: { cell: 'z1:normal' } })).toEqual({ campPage: true, departure: false });
+});
+test('接縫 A：帶出名單不可清空且上限拒絕並說明原因', () => {
+  const rules = createRules(shipped);
+  const state = newState(84, shipped.table);
+  state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
+  const empty = rules.advance(state, 'setCarry:');
+  expect(empty.state).toBe(state);
+  expect(empty.events).toEqual([{ type: 'reject', what: 'setCarry:', why: '帶出名單至少要有一隻' }]);
+  const full = rules.advance(state, 'setCarry:1,2');
+  expect(full.state).toBe(state);
+  expect(full.events).toEqual([{ type: 'reject', what: 'setCarry:1,2', why: '帶出數已滿' }]);
+  expect(rules.advance(state, 'setCarry:1').state.carry).toEqual([1]);
+});
+
+test('接縫 A：帶出個體不可放生，出發從隊伍一級起算且局末仍在倉庫', () => {
+  const rules = createRules(shipped);
+  const state = newState(84, shipped.table);
+  state.storage[0].level = 9;
+  state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
+  const rejected = rules.advance(state, 'release:1');
+  expect(rejected.state).toBe(state);
+  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: '在帶出名單上，不能放生' });
+  const departed = rules.advance(state, 'depart').state;
+  expect(departed.run.team).toHaveLength(1);
+  expect(departed.run.level).toBe(1);
+  expect(departed.run.team[0]).toMatchObject({ id: 1, locked: true });
+  const settled = rules.advance(departed, 'retreat').state;
+  expect(settled.run).toBeNull();
+  expect(settled.storage.map(ind => ind.id)).toEqual([1, 2]);
+});
+
+test('接縫 A：單隻放生一次即生效且不能復原', () => {
+  const rules = createRules(shipped);
+  const state = newState(84, shipped.table);
+  state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
+  const released = rules.advance(state, 'release:2');
+  expect(released.state.storage.map(ind => ind.id)).toEqual([1]);
+  expect(rules.advance(released.state, 'release:2').state.storage.map(ind => ind.id)).toEqual([1]);
+});
+
+test('接縫 A：批次放生尋常特質與同物種同特質重複，只留最高評分且保護例外', () => {
+  const rules = createRules(shipped);
+  const state = newState(84, shipped.table);
+  state.storage.push(
+    { id: 2, sp: 'z1s02', trait: 'tough', traitTier: 1, skills: ['heavy'] },
+    { id: 3, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['heavy'] },
+    { id: 4, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['heavy'] },
+    { id: 5, sp: 'z1s03', trait: 'quick', traitTier: 1, shiny: true, skills: ['heal'] },
+    { id: 6, sp: 'z1s03', trait: 'quick', traitTier: 1, keep: true, skills: ['heal'] },
+  );
+  const result = rules.advance(state, 'releaseBatch');
+  expect(result.state.storage.map(ind => ind.id)).toEqual([1, 3, 5, 6]);
+  expect(result.events).toEqual([{ type: 'action', code: 'releaseBatch', count: 2 }]);
+});
+
+test('接縫 A：批次放生確認於四秒內第二次觸發才送出，逾時重新確認', async () => {
+  const { requestBatchRelease } = await import('../mod/herdr-delve/camp-view.js');
+  const view = {};
+  expect(requestBatchRelease(view, 100)).toBe(true);
+  expect(view.releaseBatchUntil).toBe(4100);
+  expect(requestBatchRelease(view, 4099)).toBe(false);
+  const expired = {};
+  expect(requestBatchRelease(expired, 100)).toBe(true);
+  expect(requestBatchRelease(expired, 4100)).toBe(true);
+  expect(expired.releaseBatchUntil).toBe(8100);
+});
+
+test('接縫 A：營地目錄摘要顯示帶出與倉庫數量上限', () => {
+  const state = newState(84, shipped.table);
+  const model = campView(state, shipped.table, shipped.areas, 'normal');
+  expect(model).toMatchObject({ carrySummary: '1/1', storageSummary: '1/40' });
+});
+test('接縫 A：nextCommand 的 campSection 字串可切換帶出與倉庫', () => {
+  const view = { campPage: true, campSection: null };
+  expect(campPageCommand(view, 'herdr-delve.campSection:carry')).toBe(true);
+  expect(view.campSection).toBe('carry');
+  expect(campPageCommand(view, 'herdr-delve.campSection:storage')).toBe(true);
+  expect(view.campSection).toBe('storage');
 });

@@ -453,3 +453,36 @@ test('到期 UI timer 可清除同一筆拒絕且不重複清除', async () => {
   expect(h.clearRejection(rejection)).toBe(false);
   await h.close();
 });
+test('接縫 B：帶出、留著、單隻放生與批次放生透過 nextCommand 字串佇列存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.storage.push(
+    { id: 2, sp: 'z1s02', trait: 'strong', traitTier: 1, skills: ['heavy'] },
+    { id: 3, sp: 'z1s03', trait: 'quick', traitTier: 1, skills: ['heal'] },
+    { id: 4, sp: 'z1s03', trait: 'quick', traitTier: 1, shiny: true, skills: ['heal'] },
+  );
+  expect(h.intervene('setCarry:2')).toBe(true);
+  await s.tick();
+  expect(h.state.carry).toEqual([2]);
+  expect(JSON.parse(s.files.get(save)).state.carry).toEqual([2]);
+  expect(h.intervene('keep:1')).toBe(true);
+  await s.tick();
+  expect(h.state.storage.find(ind => ind.id === 1).keep).toBe(true);
+  expect(h.intervene('setCarry:1')).toBe(true);
+  await s.tick();
+  expect(h.intervene('release:2')).toBe(true);
+  await s.tick();
+  expect(h.state.storage.some(ind => ind.id === 2)).toBe(false);
+  expect(h.intervene('releaseBatch')).toBe(true);
+  await s.tick();
+  expect(h.state.storage.map(ind => ind.id)).toEqual([1, 4]);
+  expect(JSON.parse(s.files.get(save)).state.storage.map(ind => ind.id)).toEqual([1, 4]);
+  await h.close();
+});
+test('接縫 B：空帶出命令由宿主排隊，規則拒絕並保留原因', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('setCarry:')).toBe(true);
+  await s.tick();
+  expect(h.state.carry).toEqual([1]);
+  expect(h.rejection).toMatchObject({ what: 'setCarry:', why: '帶出名單至少要有一隻' });
+  await h.close();
+});

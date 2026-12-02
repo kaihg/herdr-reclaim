@@ -155,8 +155,9 @@ export function loadContent(table, theme) {
     num(table.rarity[rarity].stat, `table.rarity.${rarity}.stat`, { positive: true });
     num(table.rarity[rarity].capture, `table.rarity.${rarity}.capture`, { min: 0, max: 1 });
   }
-  fields(table.capture, 'table.capture', ['maxStorage', 'shinyNumerator', 'shinyDenominator', 'baseHealthFactor', 'lostHealthFactor', 'maxChance', 'oneSkillChance', 'traitTierChance', 'talentBonus', 'healthFloor']);
+  fields(table.capture, 'table.capture', ['maxStorage', 'maxCarry', 'shinyNumerator', 'shinyDenominator', 'baseHealthFactor', 'lostHealthFactor', 'maxChance', 'oneSkillChance', 'traitTierChance', 'talentBonus', 'healthFloor']);
   num(table.capture.maxStorage, 'table.capture.maxStorage', { positive: true, integer: true, min: 1 });
+  num(table.capture.maxCarry, 'table.capture.maxCarry', { positive: true, integer: true, min: 1 });
   num(table.capture.shinyNumerator, 'table.capture.shinyNumerator', { positive: true, integer: true, min: 1 });
   num(table.capture.shinyDenominator, 'table.capture.shinyDenominator', { positive: true, integer: true, min: 1 });
   num(table.capture.baseHealthFactor, 'table.capture.baseHealthFactor', { min: 0, max: 1 });

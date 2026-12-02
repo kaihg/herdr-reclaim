@@ -109,8 +109,7 @@ export function createRules({ table, areas }) {
     const selectedAreas = areasFor(cell);
     if (!selectedAreas.length) return null;
     const ids = new Set(state.carry);
-    let carried = state.storage.filter(ind => ids.has(ind.id)).slice(0, table.combat.teamSize);
-    if (!carried.length) carried = state.storage.slice(0, table.combat.teamSize);
+    const carried = state.storage.filter(ind => ids.has(ind.id)).slice(0, carryLimit(state));
     const team = carried.map(ind => {
       const st = stats(1, ind.sp, ind.trait);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
@@ -120,6 +119,68 @@ export function createRules({ table, areas }) {
     return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
       step: 1, action: 0, gains: 0, complete: false, level: 1, xp: 0, team, plan, cur: null,
       scrolls: table.baseScrolls, supply: 0, caught: [], difficulty, campChanged: false };
+  }
+  function carryLimit(state) {
+    return Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
+  }
+
+  function speciesScore(sp, trait = null, skills = table.species[sp].skills) {
+    const st = stats(1, sp, trait);
+    return st.hp + st.atk + st.spd + skills.reduce((sum, skill) => sum + table.skills[skill].w, 0);
+  }
+
+  function batchReleaseIds(state) {
+    const carried = new Set(state.carry);
+    const best = new Map();
+    for (const ind of state.storage) {
+      if ((ind.traitTier || 1) <= 1) continue;
+      const key = `${ind.sp}:${ind.trait}`;
+      const score = speciesScore(ind.sp, ind.trait, ind.skills);
+      const previous = best.get(key);
+      if (!previous || score > previous.score || (score === previous.score && ind.id < previous.id)) {
+        best.set(key, { id: ind.id, score });
+      }
+    }
+    return state.storage.filter(ind => !ind.shiny && !ind.keep && !carried.has(ind.id)
+      && ((ind.traitTier || 1) <= 1 || best.get(`${ind.sp}:${ind.trait}`)?.id !== ind.id)).map(ind => ind.id);
+  }
+
+  function storageCommand(state, input) {
+    const match = /^(keep|release):(\d+)$/.exec(input);
+    if (match) {
+      const id = Number(match[2]);
+      const individual = state.storage.find(ind => ind.id === id);
+      if (!individual) return { state, events: [] };
+      if (match[1] === 'release') {
+        if (state.carry.includes(id)) return { state, events: [{ type: 'reject', what: input, why: '在帶出名單上，不能放生' }] };
+        const next = clone(state);
+        next.storage = next.storage.filter(ind => ind.id !== id);
+        return { state: next, events: [{ type: 'action', code: 'release', id }] };
+      }
+      const next = clone(state);
+      const saved = next.storage.find(ind => ind.id === id);
+      saved.keep = !saved.keep;
+      return { state: next, events: [{ type: 'action', code: saved.keep ? 'keep' : 'unkeep', id }] };
+    }
+    if (input === 'releaseBatch') {
+      const ids = new Set(batchReleaseIds(state));
+      const next = clone(state);
+      next.storage = next.storage.filter(ind => !ids.has(ind.id));
+      return { state: next, events: ids.size ? [{ type: 'action', code: 'releaseBatch', count: ids.size }] : [] };
+    }
+    const carryMatch = /^setCarry:(.*)$/.exec(input);
+    if (carryMatch) {
+      const ids = carryMatch[1] ? carryMatch[1].split(',').map(value => Number(value)) : [];
+      const existing = new Set(state.storage.map(ind => ind.id));
+      const unique = [...new Set(ids)];
+      if (!unique.length) return { state, events: [{ type: 'reject', what: input, why: '帶出名單至少要有一隻' }] };
+      if (unique.length > carryLimit(state)) return { state, events: [{ type: 'reject', what: input, why: '帶出數已滿' }] };
+      if (unique.some(id => !Number.isSafeInteger(id) || !existing.has(id))) return { state, events: [] };
+      const next = clone(state);
+      next.carry = unique;
+      return { state: next, events: [{ type: 'action', code: 'setCarry', ids: unique }] };
+    }
+    return null;
   }
 
   function makeUnit(state, side, sp, level, trait, hp, skills, member, gatekeeper = false, difficulty = 'normal') {
@@ -458,11 +519,6 @@ export function createRules({ table, areas }) {
     }
     hit(state, events, fight, unit, pickTarget(state, fight, unit), 1, false, 'attack');
   }
-  function speciesScore(sp, trait = null, skills = table.species[sp].skills) {
-    const species = table.species[sp];
-    const st = stats(1, sp, trait);
-    return st.hp + st.atk + st.spd + skills.reduce((sum, skill) => sum + table.skills[skill].w, 0);
-  }
 
   function captureTarget(state, fight) {
     if (fight.caught) return null;
@@ -645,6 +701,10 @@ export function createRules({ table, areas }) {
   }
 
   function advance(state, input) {
+    if (typeof input === 'string') {
+      const operation = storageCommand(state, input);
+      if (operation) return operation;
+    }
     const cellMatch = typeof input === 'string' ? /^setCell:(.+)$/.exec(input) : null;
     if (cellMatch) {
       const cell = cellMatch[1];
@@ -700,5 +760,6 @@ export function createRules({ table, areas }) {
     } else beat(next, events);
     return { state: next, events };
   }
-  return { advance, stats, typeMult, xpNeed };
+  return { advance, stats, typeMult, xpNeed, score: speciesScore,
+    releaseBatchCount: state => batchReleaseIds(state).length };
 }

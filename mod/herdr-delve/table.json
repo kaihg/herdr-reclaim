@@ -66,6 +66,7 @@
   },
   "capture": {
     "maxStorage": 40,
+    "maxCarry": 3,
     "shinyNumerator": 1,
     "shinyDenominator": 2000,
     "baseHealthFactor": 0.2,

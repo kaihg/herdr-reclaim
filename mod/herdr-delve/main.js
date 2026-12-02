@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campControls, campPageCommand, campView } from './camp-view.js';
+import { campControls, campPageCommand, campView, requestBatchRelease } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -73,12 +73,13 @@ function campPage(game, narrow, view) {
   const text = game.content.text;
   const state = game.state, run = state.run;
   const page = v_flex().size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(12).gap(10);
+  const carryLimit = Math.min(game.content.table.capture.maxCarry, 1 + Math.max(0, state.talents?.carry || 0));
   const menu = [
     ['next', '下一局', `${cellTitle(game, state.cell)}${game.pendingIntervention ? ' ⏳' : ''}`],
     ['mods', '修飾', '尚未開放'],
-    ['carry', '帶出', `${state.carry.length} 隻`],
+    ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
     ['talents', '天賦樹', '尚未開放'],
-    ['storage', '倉庫', `${state.storage.length} 隻`],
+    ['storage', '倉庫', `${state.storage.length}/${game.content.table.capture.maxStorage} 隻`],
   ];
   const select = key => campPageCommand(view, `selectCamp:${key}`);
   const item = (key, title, summary) => {
@@ -98,6 +99,39 @@ function campPage(game, narrow, view) {
     : '這一局：在營地，等待出發'));
   const selectedContent = () => {
     const section = view.campSection || 'next';
+    if (section === 'carry' || section === 'storage') {
+      const out = v_flex().gap(8);
+      const carry = new Set(state.carry);
+      for (const individual of state.storage) {
+        const picked = carry.has(individual.id);
+        const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? ' ✨' : ''}${individual.keep ? '・留著' : ''}`;
+        const row = h_flex().gap(6).child(div().child(`${title}（評分 ${Math.round(game.rules.score(individual.sp, individual.trait, individual.skills))}）`));
+        if (section === 'carry') {
+          row.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+            const ids = picked ? state.carry.filter(id => id !== individual.id) : [...state.carry, individual.id];
+            if (game.intervene(`setCarry:${ids.join(',')}`)) task.notify();
+          })).child(picked ? '移出帶出' : '加入帶出'));
+        } else {
+          row.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+            if (game.intervene(`keep:${individual.id}`)) task.notify();
+          })).child(individual.keep ? '取消留著' : '留著'));
+          row.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+            if (game.intervene(`release:${individual.id}`)) task.notify();
+          })).child('放生'));
+        }
+        out.child(row);
+      }
+      if (section === 'storage') {
+        const armed = view.releaseBatchUntil > Date.now();
+        const count = game.rules.releaseBatchCount(state);
+        out.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+          if (requestBatchRelease(view)) { task.notify(); return; }
+          if (game.intervene('releaseBatch')) task.notify();
+        })).child(armed ? `確定放生 ${count} 隻？再按一次` : '批次放生'));
+      }
+      if (game.rejection?.until > Date.now()) out.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
+      return out;
+    }
     if (section !== 'next') return div().child(`${menu.find(row => row[0] === section)?.[1]}：此票尚未實作`);
     const model = campView(state, game.content.table, game.content.areas, view.campLayer);
     const frontier = model.frontier;
@@ -162,7 +196,7 @@ export default class Delve extends View {
     this.campPage = false;
     this.campSection = null;
     this.campLayer = 'normal';
-    this.rejectionTimer = null;
+    this.releaseBatchTimer = null;
     this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile,
       now: Date.now, seed: () => Math.floor(Math.random() * 0x100000000),
       prepareDirectory: async path => {
@@ -183,7 +217,11 @@ export default class Delve extends View {
     cx.spawn(async task => {
       while (!this.game.closed) {
         const command = await nextCommand();
-        if (campPageCommand(this, command) || this.game.intervene(command)) task.notify();
+        const normalized = typeof command === 'string' && command.startsWith('herdr-delve.')
+          ? command.slice('herdr-delve.'.length) : command;
+        if (campPageCommand(this, command)) { task.notify(); continue; }
+        if (normalized === 'releaseBatch' && requestBatchRelease(this)) { task.notify(); continue; }
+        if (this.game.intervene(normalized)) task.notify();
       }
     });
   }
@@ -217,7 +255,19 @@ export default class Delve extends View {
     if (g.readOnly) page.child(div().child(g.readOnlyMessage || '存檔由較新版規則建立；目前為唯讀，請使用較新版 mod。'));
     const text = g.content.text;
     const narrow = this.narrow;
-    if (this.campPage) return page.child(campPage(g, narrow, this));
+    if (this.campPage) {
+      if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
+        const deadline = this.releaseBatchUntil;
+        this.releaseBatchTimer = deadline;
+        cx.timer.after(deadline - Date.now(), timer => {
+          if (this.releaseBatchUntil !== deadline || this.game.closed) return;
+          this.releaseBatchUntil = 0;
+          this.releaseBatchTimer = null;
+          timer.notify();
+        });
+      }
+      return page.child(campPage(g, narrow, this));
+    }
     const route = div().flex().flex_wrap().gap(6);
     const routeNode = (label, active) => div().px(6).py(3).rounded(4)
       .bg(active ? t.accent : t.surface).text_color(active ? t.solid_foreground : t.foreground).child(label);
