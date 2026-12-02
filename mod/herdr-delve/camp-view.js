@@ -43,6 +43,7 @@ export function campSectionAfter(section, action, selected = null) {
   return section;
 }
 const campSections = new Set(['next', 'mods', 'carry', 'talents', 'storage']);
+const campLayers = new Set(['normal', 'nightmare', 'hell', 'affix1', 'affix2', 'affix3', 'affix4', 'affix5', 'affix6']);
 
 export function campPageCommand(view, command) {
   if (typeof command !== 'string') return false;
@@ -64,6 +65,12 @@ export function campPageCommand(view, command) {
     const section = action.slice('selectCamp:'.length);
     if (!campSections.has(section)) return false;
     view.campSection = campSectionAfter(view.campSection, 'select', section);
+    return true;
+  }
+  if (action.startsWith('selectLayer:')) {
+    const layer = action.slice('selectLayer:'.length);
+    if (!campLayers.has(layer)) return false;
+    view.campLayer = layer;
     return true;
   }
   return false;

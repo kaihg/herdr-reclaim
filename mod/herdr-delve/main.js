@@ -108,7 +108,9 @@ function campPage(game, narrow, view) {
       const tag = layer.allCleared ? ' ✓' : !layer.allUnlocked ? ' 🔒' : layer.selected ? ' •' : '';
       layerTabs.child(div().px(8).py(5).rounded(4).bg(view.campLayer === layer.code ? t.accent : t.surface)
         .text_color(view.campLayer === layer.code ? t.solid_foreground : t.foreground).cursor_pointer()
-        .on_click((_e, click) => click.spawn(task => { view.campLayer = layer.code; task.notify(); }))
+        .on_click((_e, click) => click.spawn(task => {
+          if (campPageCommand(view, `selectLayer:${layer.code}`)) task.notify();
+        }))
         .child(`${/^affix\d+$/.test(layer.code) ? `詞綴層 ${layer.code.slice(5)}` : text(layer.code)} ${layer.cleared}/${layer.total}${tag}`));
     }
     out.child(layerTabs);

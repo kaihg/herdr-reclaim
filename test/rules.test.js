@@ -901,3 +901,9 @@ test('窄版營地導覽命令可切入內容並返回目錄', () => {
   expect(campPageCommand(view, 'herdr-delve.backCamp')).toBe(true);
   expect(view.campSection).toBeNull();
 });
+
+test('營地難度頁籤命令切換所選難度', () => {
+  const view = { campPage: true, campSection: 'next', campLayer: 'normal' };
+  expect(campPageCommand(view, 'herdr-delve.selectLayer:hell')).toBe(true);
+  expect(view.campLayer).toBe('hell');
+});
