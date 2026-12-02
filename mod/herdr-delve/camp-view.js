@@ -69,6 +69,18 @@ export function campSectionAfter(section, action, selected = null) {
   if (action === 'back') return null;
   return section;
 }
+export function pendingInterventionText(input) {
+  let label = input;
+  if (/^lock:\d+$/.test(input)) label = '切換夥伴鎖定';
+  else if (/^setCell:/.test(input)) label = '選擇下一局格子';
+  else if (/^buyTalent:/.test(input)) label = '購買天賦';
+  else label = ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
+  return `⏳ 已收到「${label}」，下一拍生效`;
+}
+
+export function talentNodeLines(narrow, title, price) {
+  return narrow ? [title, price] : [`${title}　${price}`];
+}
 
 export function campPageCommand(view, command) {
   if (typeof command !== 'string') return false;

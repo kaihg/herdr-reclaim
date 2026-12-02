@@ -4,7 +4,7 @@ import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
-import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
+import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView, pendingInterventionText, talentNodeLines } from '../mod/herdr-delve/camp-view.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -1162,4 +1162,14 @@ test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示�
   const state = newState(855, shipped.table);
   state.talents.team = 1;
   expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
+});
+test('AC6 UI：天賦購買的按鈕與待生效提示共用完整文案', () => {
+  expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 已收到「購買天賦」，下一拍生效');
+});
+
+test('AC8 UI：窄版天賦節點將名稱與價格素材寶石分成上下兩行', () => {
+  expect(talentNodeLines(true, '每步回復 +5%', '14400 金・藥草 15・寶石 3'))
+    .toEqual(['每步回復 +5%', '14400 金・藥草 15・寶石 3']);
+  expect(talentNodeLines(false, '每步回復 +5%', '14400 金・藥草 15・寶石 3'))
+    .toEqual(['每步回復 +5%　14400 金・藥草 15・寶石 3']);
 });

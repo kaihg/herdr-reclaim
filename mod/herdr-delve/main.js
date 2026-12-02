@@ -3,18 +3,12 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campControls, campPageCommand, campRejectionTarget, campView, requestBatchRelease } from './camp-view.js';
+import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
 }
 
-function interventionText(input) {
-  if (/^lock:\d+$/.test(input)) return '切換夥伴鎖定';
-  if (/^setCell:/.test(input)) return '選擇下一局格子';
-  if (/^buyTalent:/.test(input)) return '購買天賦';
-  return ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
-}
 function talentName(effect) {
   return ({ carry: '帶出 +1', scroll: '回城卷 +1', regen: '每步回復 +5%', catch: '捕捉率加成',
     insight: '看穿尋常特質', storage: '倉庫上限增加', hp: '全隊血量 +8%', atk: '全隊攻擊 +8%',
@@ -162,7 +156,10 @@ function campPage(game, narrow, view) {
       const out = v_flex().gap(8);
       const mats = state.mats || {};
       out.child(div().text_size(16).child('天賦樹'));
-      out.child(div().text_color(t.muted).child(`貨幣 ${state.currency || 0}　${['A', 'B', 'C', 'D', 'R'].map(code => `${text(code)} ${mats[code] || 0}`).join('　')}`));
+      const summary = div().flex().flex_wrap().gap(6).text_color(t.muted)
+        .child(div().child(`貨幣 ${state.currency || 0}`));
+      for (const code of ['A', 'B', 'C', 'D', 'R']) summary.child(div().child(`${text(code)} ${mats[code] || 0}`));
+      out.child(summary);
       const branches = [['team', '隊伍'], ['supply', '補給'], ['catch', '捕捉'], ['storage', '倉庫'], ['power', '戰力']];
       for (const [branch, title] of branches) {
         const nodes = game.content.table.talents[branch];
@@ -172,12 +169,20 @@ function campPage(game, narrow, view) {
         for (let i = 0; i < nodes.length; i++) {
           const node = nodes[i], owned = i < bought;
           const price = `${node.currency} 金${node.material ? `・${text(node.material)} ${node.amount}` : ''}${node.gems ? `・${text('R')} ${node.gems}` : ''}`;
-          const nodeRow = h_flex().gap(6).child(div().child(`${owned ? '✓ ' : ''}${talentName(node.effect)}　${price}`));
-          if (!owned && i === bought) {
-            nodeRow.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
-              if (game.intervene(`buyTalent:${branch}`)) task.notify();
-            })).child(game.pendingIntervention === `buyTalent:${branch}` ? '⏳ 購買' : '購買'));
-          }
+          const [titleLine, detailLine] = talentNodeLines(narrow, `${owned ? '✓ ' : ''}${talentName(node.effect)}`, price);
+          const waiting = game.pendingIntervention === `buyTalent:${branch}`;
+          const buy = !owned && i === bought ? div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+            if (game.intervene(`buyTalent:${branch}`)) task.notify();
+          })).child(waiting ? pendingInterventionText(game.pendingIntervention) : '購買') : null;
+          const nodeRow = narrow
+            ? v_flex().gap(3).child(div().child(titleLine))
+            : h_flex().gap(6).child(div().child(titleLine));
+          if (narrow) {
+            const details = h_flex().gap(6).child(div().child(detailLine));
+            if (buy && !waiting) details.child(buy);
+            nodeRow.child(details);
+            if (buy && waiting) nodeRow.child(buy);
+          } else if (buy) nodeRow.child(buy);
           row.child(nodeRow);
           if (game.rejection?.what === `buyTalent:${branch}` && game.rejection.until > Date.now() && i === bought) {
             row.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
@@ -224,7 +229,7 @@ function campPage(game, narrow, view) {
       .text_color(t.solid_foreground).cursor_pointer()
       .on_click((_e, click) => click.spawn(task => { if (game.intervene('depart')) task.notify(); }))
       .child(game.pendingIntervention === 'depart' ? '⏳ 出發' : '出發'));
-    if (game.pendingIntervention) out.child(div().text_color(t.accent).child(`⏳ 已收到「${interventionText(game.pendingIntervention)}」，下一拍生效`));
+    if (game.pendingIntervention) out.child(div().text_color(t.accent).child(pendingInterventionText(game.pendingIntervention)));
     return out;
   };
   const directory = v_flex().gap(4);
@@ -351,7 +356,7 @@ export default class Delve extends View {
       page.child(div().text_size(22).child('營地'))
         .child(div().child(g.records.at(-1)?.outcome === 'retreat' ? '撤退了，在營地等你出發' : '在營地，等你出發'))
         .child(div().text_color(t.muted).child(names ? `帶出：${names}` : '倉庫裡還沒有夥伴。'))
-        .child(g.pendingIntervention ? div().text_color(t.accent).child(`⏳ 已收到「${interventionText(g.pendingIntervention)}」，下一拍生效`) : div());
+        .child(g.pendingIntervention ? div().text_color(t.accent).child(pendingInterventionText(g.pendingIntervention)) : div());
       if (campActions.departure) page.child(button('depart', '出發'));
       if (campActions.campPage) page.child(campButton());
       for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {
@@ -408,7 +413,7 @@ export default class Delve extends View {
     for (const event of records) page.child(div().child(recordText(g, event)));
     page.child(div().child(`回城卷　${run.scrolls}${run.supply ? ` · 補給 ${run.supply} 拍` : ''}`));
     if (g.pendingIntervention) page.child(div().text_color(t.accent)
-      .child(`⏳ 已收到「${interventionText(g.pendingIntervention)}」，下一拍生效`));
+      .child(pendingInterventionText(g.pendingIntervention)));
     const controls = narrow ? v_flex().gap(8) : h_flex().gap(8);
     controls.child(button('retreat', '撤退'))
       .child(run.pendingRetreat ? button('cancelRetreat', '取消預約撤退') : button('reserveRetreat', '預約到下一位守門者前撤退'));
