@@ -17,6 +17,26 @@ function list(value, path) {
   return value;
 }
 
+function num(value, path, { positive = false, min = -Infinity, max = Infinity, integer = false } = {}) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) invalid(path, '需要數字');
+  if (integer && !Number.isSafeInteger(value)) invalid(path, '需要整數');
+  if (positive && value <= 0) invalid(path, '需要正數');
+  if (value < min || value > max) invalid(path, `需要介於 ${min} 與 ${max}`);
+  return value;
+}
+
+function code(value, path) {
+  if (typeof value !== 'string' || !/^[a-z][a-zA-Z0-9]*$/.test(value)) invalid(path, '代號格式錯誤');
+  return value;
+}
+
+const ROLES = ['atk', 'grd', 'sup'];
+const SKILL_FIELDS = {
+  hit: ['power'], multi: ['power', 'hits'], aoe: ['power'], dot: ['power', 'tick', 'ticks'],
+  taunt: ['dur'], stance: ['mult', 'dur'], counter: ['ratio', 'dur'], cover: ['dur'],
+  heal: ['power'], mend: ['power'], haste: ['mult', 'dur'], weaken: ['mult', 'dur'],
+};
+
 function freeze(value) {
   if (value && typeof value === 'object') {
     for (const entry of Object.values(value)) freeze(entry);
@@ -26,32 +46,157 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'areas', 'actions', 'search']);
-  const codes = new Set(['searchResult']);
-  function register(code, path) {
-    if (typeof code !== 'string' || !/^[a-z][a-zA-Z0-9]*$/.test(code)) invalid(path, '代號格式錯誤');
-    if (codes.has(code)) invalid(path, `代號重複 ${code}`);
-    codes.add(code);
+  fields(table, 'table', ['startArea', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'traits', 'xp', 'skills', 'species', 'starter']);
+  const codes = new Set(['attack', 'encounterWin', 'wipe', 'levelUp', 'searchResult']);
+  function register(value, path) {
+    code(value, path);
+    if (codes.has(value)) invalid(path, `代號重複 ${value}`);
+    codes.add(value);
   }
+  const areaList = list(table.areas, 'table.areas');
   const areas = Object.create(null);
-  list(table.areas, 'table.areas').forEach((area, i) => {
+  areaList.forEach((area, i) => {
     const path = `table.areas[${i}]`;
-    fields(area, path, ['code', 'steps']);
+    fields(area, path, ['code', 'steps', 'level', 'stat', 'encounters', 'species', 'size']);
     register(area.code, `${path}.code`);
-    if (!Number.isSafeInteger(area.steps) || area.steps < 1) invalid(`${path}.steps`, '需要正整數');
+    num(area.steps, `${path}.steps`, { positive: true, integer: true, min: 1 });
+    num(area.level, `${path}.level`, { positive: true, integer: true, min: 1 });
+    num(area.stat, `${path}.stat`, { positive: true });
+    num(area.encounters, `${path}.encounters`, { integer: true, min: 0, max: area.steps });
+    list(area.species, `${path}.species`).forEach((sp, j) => {
+      if (typeof sp !== 'string' || !sp) invalid(`${path}.species[${j}]`, '需要物種代號');
+    });
+    list(area.size, `${path}.size`).forEach((pair, j) => {
+      const p = `${path}.size[${j}]`;
+      if (!Array.isArray(pair) || pair.length !== 2) invalid(p, '需要 [隻數, 權重]');
+      num(pair[0], `${p}[0]`, { positive: true, integer: true, min: 1 });
+      num(pair[1], `${p}[1]`, { positive: true });
+    });
     areas[area.code] = area;
   });
   if (typeof table.startArea !== 'string' || !areas[table.startArea]) invalid('table.startArea', '找不到區域代號');
-  list(table.actions, 'table.actions').forEach((code, i) => register(code, `table.actions[${i}]`));
+
+  list(table.actions, 'table.actions').forEach((value, i) => register(value, `table.actions[${i}]`));
+
+  const comb = table.combat;
+  fields(comb, 'table.combat', ['teamSize', 'regen', 'guardDraw', 'guardTaken', 'spread', 'typeWeak', 'typeResist']);
+  num(comb.teamSize, 'table.combat.teamSize', { positive: true, integer: true, min: 1 });
+  num(comb.regen, 'table.combat.regen', { min: 0, max: 1 });
+  num(comb.guardDraw, 'table.combat.guardDraw', { min: 0, max: 1 });
+  num(comb.guardTaken, 'table.combat.guardTaken', { positive: true });
+  num(comb.spread, 'table.combat.spread', { min: 0, max: 1 });
+  num(comb.typeWeak, 'table.combat.typeWeak', { positive: true });
+  num(comb.typeResist, 'table.combat.typeResist', { positive: true });
+  areaList.forEach((area, i) => {
+    area.size.forEach((pair, j) => {
+      if (pair[0] > comb.teamSize) invalid(`table.areas[${i}].size[${j}][0]`, '不可大於上場上限');
+    });
+  });
+
+  fields(table.stat, 'table.stat', ['hp', 'atk', 'spd', 'growth']);
+  for (const k of ['hp', 'atk', 'spd']) num(table.stat[k], `table.stat.${k}`, { positive: true });
+  num(table.stat.growth, 'table.stat.growth', { min: 0 });
+
+  fields(table.roleStat, 'table.roleStat', ROLES);
+  for (const role of ROLES) {
+    fields(table.roleStat[role], `table.roleStat.${role}`, ['hp', 'atk', 'spd']);
+    for (const k of ['hp', 'atk', 'spd']) num(table.roleStat[role][k], `table.roleStat.${role}.${k}`, { positive: true });
+  }
+
+  const rarities = ['common', 'uncommon', 'rare'];
+  fields(table.rarity, 'table.rarity', rarities);
+  for (const rarity of rarities) {
+    fields(table.rarity[rarity], `table.rarity.${rarity}`, ['weight', 'stat']);
+    num(table.rarity[rarity].weight, `table.rarity.${rarity}.weight`, { positive: true });
+    num(table.rarity[rarity].stat, `table.rarity.${rarity}.stat`, { positive: true });
+  }
+
+  object(table.traits, 'table.traits');
+  for (const [name, fx] of Object.entries(table.traits)) {
+    const path = `table.traits.${name}`;
+    code(name, path);
+    fields(fx, path, ['hp', 'atk', 'spd'].filter(k => Object.hasOwn(fx, k)));
+    for (const k of Object.keys(fx)) num(fx[k], `${path}.${k}`, { positive: true });
+  }
+
+  fields(table.xp, 'table.xp', ['perLevel', 'need', 'power']);
+  num(table.xp.perLevel, 'table.xp.perLevel', { min: 0 });
+  num(table.xp.need, 'table.xp.need', { positive: true });
+  num(table.xp.power, 'table.xp.power', { positive: true });
+
+  object(table.skills, 'table.skills');
+  for (const [name, skill] of Object.entries(table.skills)) {
+    const path = `table.skills.${name}`;
+    register(name, path);
+    object(skill, path);
+    if (!Object.hasOwn(SKILL_FIELDS, skill.kind)) invalid(`${path}.kind`, '未知技能類型');
+    fields(skill, path, ['role', 'kind', 'cd', 'w', ...SKILL_FIELDS[skill.kind]]);
+    if (!ROLES.includes(skill.role)) invalid(`${path}.role`, '未知定位');
+    num(skill.cd, `${path}.cd`, { integer: true, min: 0 });
+    num(skill.w, `${path}.w`, { min: 0 });
+    switch (skill.kind) {
+      case 'hit': case 'aoe': case 'heal': case 'mend':
+        num(skill.power, `${path}.power`, { min: 0 }); break;
+      case 'multi':
+        num(skill.power, `${path}.power`, { min: 0 });
+        num(skill.hits, `${path}.hits`, { positive: true, integer: true, min: 1 }); break;
+      case 'dot':
+        num(skill.power, `${path}.power`, { min: 0 });
+        num(skill.tick, `${path}.tick`, { min: 0 });
+        num(skill.ticks, `${path}.ticks`, { positive: true, integer: true, min: 1 }); break;
+      case 'stance': case 'haste': case 'weaken':
+        num(skill.mult, `${path}.mult`, { positive: true });
+        num(skill.dur, `${path}.dur`, { positive: true, integer: true, min: 1 }); break;
+      case 'counter':
+        num(skill.ratio, `${path}.ratio`, { min: 0, max: 1 });
+        num(skill.dur, `${path}.dur`, { positive: true, integer: true, min: 1 }); break;
+      default:
+        num(skill.dur, `${path}.dur`, { positive: true, integer: true, min: 1 });
+    }
+  }
+
+  object(table.species, 'table.species');
+  for (const [name, species] of Object.entries(table.species)) {
+    const path = `table.species.${name}`;
+    register(name, path);
+    fields(species, path, ['type', 'role', 'rarity', 'area', 'skills']);
+    num(species.type, `${path}.type`, { integer: true, min: 0, max: 5 });
+    if (!ROLES.includes(species.role)) invalid(`${path}.role`, '未知定位');
+    if (!rarities.includes(species.rarity)) invalid(`${path}.rarity`, '未知稀有度');
+    num(species.area, `${path}.area`, { integer: true, min: 0, max: areaList.length - 1 });
+    const skills = list(species.skills, `${path}.skills`);
+    const seen = new Set();
+    for (const [i, k] of skills.entries()) {
+      if (!Object.hasOwn(table.skills, k)) invalid(`${path}.skills[${i}]`, '找不到技能代號');
+      if (seen.has(k)) invalid(`${path}.skills[${i}]`, '技能重複');
+      seen.add(k);
+    }
+    if (skills.length !== 3) invalid(`${path}.skills`, '需要三個候選');
+    if (skills.filter(k => table.skills[k].role === species.role).length < 2) invalid(`${path}.skills`, '至少兩個技能要屬於自己的定位');
+  }
+
+  areaList.forEach((area, i) => {
+    const path = `table.areas[${i}]`;
+    for (const [j, sp] of area.species.entries()) {
+      if (!Object.hasOwn(table.species, sp)) invalid(`${path}.species[${j}]`, '找不到物種代號');
+      if (table.species[sp].area !== i) invalid(`${path}.species[${j}]`, '物種屬於別的區域');
+    }
+  });
+
+  fields(table.starter, 'table.starter', ['species', 'trait']);
+  if (!Object.hasOwn(table.species, table.starter.species)) invalid('table.starter.species', '找不到物種代號');
+  if (!Object.hasOwn(table.traits, table.starter.trait)) invalid('table.starter.trait', '找不到特質代號');
+
   const s = table.search;
   fields(s, 'table.search', ['actions', 'base', 'minFactor', 'maxFactor']);
-  list(s.actions, 'table.search.actions').forEach((code, i) => {
-    if (!table.actions.includes(code)) invalid(`table.search.actions[${i}]`, '找不到動作代號');
+  list(s.actions, 'table.search.actions').forEach((value, i) => {
+    if (!table.actions.includes(value)) invalid(`table.search.actions[${i}]`, '找不到動作代號');
   });
   for (const k of ['base', 'minFactor', 'maxFactor']) {
     if (!Number.isFinite(s[k]) || s[k] <= 0) invalid(`table.search.${k}`, '需要正數');
   }
   if (s.maxFactor < s.minFactor) invalid('table.search.maxFactor', '不可小於 minFactor');
+
   object(theme, 'theme');
   for (const [key, value] of Object.entries(theme)) {
     if (!codes.has(key)) invalid(`theme.${key}`, '未知代號');
@@ -59,7 +204,7 @@ export function loadContent(table, theme) {
   }
   freeze(table);
   Object.freeze(theme);
-  return Object.freeze({ table, areas: Object.freeze(areas), text: code => Object.hasOwn(theme, code) ? theme[code] : code });
+  return Object.freeze({ table, areas: Object.freeze(areas), text: value => Object.hasOwn(theme, value) ? theme[value] : value });
 }
 
 export async function readContent(api) {

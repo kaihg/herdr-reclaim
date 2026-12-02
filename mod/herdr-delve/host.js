@@ -23,11 +23,17 @@ export class Expedition {
       await this.api.prepareDirectory(this.directory);
       this.previous = await this.api.readTextFile(this.path);
       if (this.previous === null) {
-        this.state = newState(this.api.seed());
+        this.state = newState(this.api.seed(), this.content.table);
       } else {
         const saved = JSON.parse(this.previous);
         if (saved.state?.rules !== 1 || !Array.isArray(saved.records)) throw new Error('無法辨識存檔');
         this.state = saved.state;
+        if (!Array.isArray(this.state.storage) || !Array.isArray(this.state.carry)) {
+          const base = newState(this.api.seed(), this.content.table);
+          this.state.storage = base.storage;
+          this.state.carry = base.carry;
+        }
+        if (this.state.run && (!Array.isArray(this.state.run.team) || !Array.isArray(this.state.run.plan))) this.state.run = null;
         this.records = saved.records;
         this.action = saved.action;
       }
@@ -63,7 +69,7 @@ export class Expedition {
     const { state, events } = this.rules.advance(this.state, 'beat');
     this.state = state;
     for (const event of events) {
-      if (event.type === 'action') this.action = event.code;
+      if (event.type === 'action') this.action = event;
       if (event.type === 'record') {
         this.records.push(event);
         await this.save();

@@ -1,8 +1,27 @@
 {
   "z1a1": "荒廢的迴廊",
+  "z1s01": "骷髏",
+  "z1s02": "墓守",
+  "z1s03": "幽魂",
   "survey": "主角舉燈，查看牆上的刻痕。",
   "sift": "主角撥開碎石，聽見底下的金屬聲。",
   "uncover": "主角沿著石縫摸索。",
   "gather": "主角收起找到的貨幣。",
-  "searchResult": "第 {step} 步 · 找到 {amount} 貨幣"
+  "searchResult": "第 {step} 步 · 找到 {amount} 貨幣",
+  "attack": "{actor} 攻擊 {target}，造成 {value} 傷害",
+  "heavy": "{actor} 揮出重擊，{target} 受到 {value} 傷害",
+  "combo": "{actor} 連續出手，{target} 受到 {value} 傷害",
+  "sweep": "{actor} 橫掃全場，{target} 受到 {value} 傷害",
+  "dot": "{actor} 讓 {target} 持續受傷，{value} 傷害",
+  "taunt": "{actor} 挑釁敵人。",
+  "stance": "{actor} 擺出架勢。",
+  "counter": "{actor} 準備反擊。",
+  "cover": "{actor} 掩護夥伴。",
+  "heal": "{actor} 治療 {target}，回復 {value}。",
+  "mend": "{actor} 為全隊回復 {value}。",
+  "haste": "{actor} 加速全隊。",
+  "weaken": "{actor} 削弱敵人。",
+  "encounterWin": "{area}・{foes}：打贏",
+  "wipe": "{area}・{foes}：全隊倒下",
+  "levelUp": "隊伍升到 {level} 級"
 }
