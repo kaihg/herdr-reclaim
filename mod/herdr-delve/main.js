@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campSectionAfter, campView } from './camp-view.js';
+import { campPageCommand, campSectionAfter, campView } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -91,7 +91,9 @@ function campPage(game, narrow, view) {
   };
   page.child(div().flex().justify_between()
     .child(div().text_size(20).child('營地'))
-    .child(div().px(8).py(4).cursor_pointer().on_click((_e, click) => click.spawn(task => { view.campPage = false; task.notify(); }))
+    .child(div().px(8).py(4).cursor_pointer().on_click((_e, click) => click.spawn(task => {
+      if (campPageCommand(view, 'closeCamp')) task.notify();
+    }))
       .child('‹ 主畫面')));
   page.child(div().text_color(t.muted).child(run
     ? `這一局：${cellTitle(game, run.cell)}，照常進行；改動只影響下一局`
@@ -177,7 +179,8 @@ export default class Delve extends View {
     });
     cx.spawn(async task => {
       while (!this.game.closed) {
-        if (this.game.intervene(await nextCommand())) task.notify();
+        const command = await nextCommand();
+        if (campPageCommand(this, command) || this.game.intervene(command)) task.notify();
       }
     });
   }
@@ -221,9 +224,7 @@ export default class Delve extends View {
     const campButton = () => div().id('open-camp').self_start().px(12).py(6).rounded(4).bg(t.solid)
       .text_color(t.solid_foreground).cursor_pointer()
       .on_click((_e, click) => click.spawn(task => {
-        this.campPage = true;
-        this.campSection = null;
-        task.notify();
+        if (campPageCommand(this, 'openCamp')) task.notify();
       })).child('營地頁');
     if (!run) {
       const carried = (g.state?.carry ?? []).map(id => g.state.storage.find(ind => ind.id === id)).filter(Boolean);

@@ -42,3 +42,16 @@ export function campSectionAfter(section, action, selected = null) {
   if (action === 'back') return null;
   return section;
 }
+
+export function campPageCommand(view, command) {
+  if (command === 'openCamp' || command === 'herdr-delve.openCamp') {
+    view.campPage = true;
+    view.campSection = null;
+    return true;
+  }
+  if (command === 'closeCamp' || command === 'herdr-delve.closeCamp') {
+    view.campPage = false;
+    return true;
+  }
+  return false;
+}

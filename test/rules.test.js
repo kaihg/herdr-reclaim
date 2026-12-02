@@ -5,6 +5,7 @@ import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
 import { campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
+import { campPageCommand } from '../mod/herdr-delve/camp-view.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -882,4 +883,13 @@ test('新生態區依已通關前置格解鎖，且保留既有解鎖', () => {
   expect(state.unlocked).toContain('z1:affix6');
   expect(state.unlocked).toContain('z2:normal');
   expect(state.unlocked).not.toContain('z2:nightmare');
+});
+
+test('openCamp／closeCamp 命令和按鈕共用營地頁狀態切換', () => {
+  const view = { campPage: false, campSection: 'storage' };
+  expect(campPageCommand(view, 'openCamp')).toBe(true);
+  expect(view).toMatchObject({ campPage: true, campSection: null });
+  expect(campPageCommand(view, 'herdr-delve.closeCamp')).toBe(true);
+  expect(view.campPage).toBe(false);
+  expect(campPageCommand(view, 'reserveRetreat')).toBe(false);
 });
