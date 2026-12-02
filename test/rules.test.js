@@ -433,4 +433,5 @@ test('預約撤退可在守門者步前取消；未取消則在出現前只全�
   expect(ended.state.currency).toBe(14);
   expect(ended.events.filter(event => event.kind === 'end')).toHaveLength(1);
   expect(ended.events.find(event => event.kind === 'end').outcome).toBe('retreat');
+  expect(rules.advance(ended.state, 'cancelRetreat').state).toBe(ended.state);
 });
