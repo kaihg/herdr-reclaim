@@ -115,6 +115,14 @@ test('上場上限三隻；步末活著的夥伴回復 30%，倒下的不回復'
   expect(after.run.team[1].hp).toBe(0);
   expect(after.run.team[1].alive).toBe(false);
 });
+test('第一次啟動配發 z1s01 並在帶出名單上', () => {
+  const state = newState(1, shipped.table);
+  expect(state.storage).toHaveLength(1);
+  expect(state.storage[0]).toMatchObject({ id: 1, sp: 'z1s01' });
+  expect(state.carry).toEqual([1]);
+  expect(shipped.table.traits[state.storage[0].trait]).toBeDefined();
+});
+
 
 test('克制環只分弱點×1.4、抗性×0.7，其餘普通', () => {
   expect(shipped.table.combat.typeWeak).toBe(1.4);
@@ -127,6 +135,18 @@ test('克制環只分弱點×1.4、抗性×0.7，其餘普通', () => {
   expect(rules.typeMult(0, 4)).toBe(0.7);
   expect(rules.typeMult(0, 5)).toBe(0.7);
 });
+test('技能傷害依出手者與目標的物種型別查環，技能本身不帶型別', () => {
+  const value = type => {
+    const game = battle({ skills: ['heavy', 'combo', 'sweep'], patch: t => { t.species.z1s02.type = type; } });
+    return game.rules.advance(game.state, 'beat').events.find(e => e.effect === 'hit' && e.code === 'heavy').value;
+  };
+  const normal = value(3);
+  expect(value(1)).toBeCloseTo(normal * 1.4, 5);
+  expect(value(2)).toBeCloseTo(normal * 1.4, 5);
+  expect(value(4)).toBeCloseTo(normal * 0.7, 5);
+  expect(value(5)).toBeCloseTo(normal * 0.7, 5);
+});
+
 
 test('守護被動：敵方單體攻擊會轉向守護，守護受傷×0.65', () => {
   const { rules, state } = battle({ skills: ['heavy', 'combo', 'sweep'], specs: ['z1s01', 'z1s01', 'z1s03'], patch: t => { t.stat.hp = 100000; t.stat.atk = 1; t.species.z1s02.skills = ['heavy', 'combo', 'haste']; } });
