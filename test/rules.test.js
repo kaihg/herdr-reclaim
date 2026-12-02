@@ -957,13 +957,13 @@ test('接縫 A：批次放生尋常特質與同物種同特質重複，只留最
   const state = newState(84, shipped.table);
   state.storage.push(
     { id: 2, sp: 'z1s02', trait: 'tough', traitTier: 1, skills: ['heavy'] },
-    { id: 3, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['heavy'] },
-    { id: 4, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['heavy'] },
+    { id: 3, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['taunt', 'stance'] },
+    { id: 4, sp: 'z1s02', trait: 'strong', traitTier: 2, skills: ['heavy', 'combo'] },
     { id: 5, sp: 'z1s03', trait: 'quick', traitTier: 1, shiny: true, skills: ['heal'] },
     { id: 6, sp: 'z1s03', trait: 'quick', traitTier: 1, keep: true, skills: ['heal'] },
   );
   const result = rules.advance(state, 'releaseBatch');
-  expect(result.state.storage.map(ind => ind.id)).toEqual([1, 3, 5, 6]);
+  expect(result.state.storage.map(ind => ind.id)).toEqual([1, 4, 5, 6]);
   expect(result.events).toEqual([{ type: 'action', code: 'releaseBatch', count: 2 }]);
 });
 
