@@ -533,3 +533,190 @@ test.each(['death', 'clear'])('死亡與通關也會把本局捕獲入庫：%s',
   expect(ended.events.find(event => event.kind === 'end').catches).toBe(1);
   expect(ended.state.storage.some(ind => ind.sp === 'z1s02')).toBe(true);
 });
+
+function captureScenario({
+  content = shipped, targetSp = 'z1s02', teamSize = 3, downCount = 0,
+  known = true, traitTier = 1, shiny = false, stronger = false,
+  hp = 1, maxHp = 1, seed = 0, talent = 0, targets,
+} = {}) {
+  const { rules, state } = start(content, { specs: Array(teamSize).fill(targetSp) });
+  const species = content.table.species[targetSp];
+  for (const [i, member] of state.run.team.entries()) {
+    member.locked = true;
+    member.alive = i >= downCount;
+    member.hp = member.alive ? 1000 : 0;
+    member.maxHp = 1000;
+    member.skills = stronger ? [] : content.table.species[member.sp].skills.slice();
+  }
+  const enemies = targets || [{ sp: targetSp, hp, maxHp, traitTier, shiny, next: 0 }];
+  state.dex = known
+    ? Object.fromEntries(enemies.map(enemy => [enemy.sp, { caught: true, shinySeen: false }]))
+    : {};
+  state.talents = { catch: talent };
+  state.captureRng = seed;
+  const makeUnit = (side, sp, member, unitHp, unitMaxHp, next, extra = {}) => {
+    const entry = content.table.species[sp];
+    return {
+      side, sp, member, level: 1, trait: null, skills: [], role: entry.role, type: entry.type,
+      hp: unitHp, maxHp: unitMaxHp, atk: 1, spd: 100, alive: unitHp > 0, next,
+      cd: {}, taken: 1, skill: 1, cdMinus: 0, lowAtk: 1, regen: 0,
+      taunt: 0, stance: 0, stanceMult: 1, counter: 0, counterRatio: 0,
+      cover: 0, coverBy: null, coverUntil: 0, weak: 0, dot: 0, dotLeft: 0, dotCode: '',
+      gatekeeper: false, traitTier: 1, shiny: false, ...extra,
+    };
+  };
+  const allies = state.run.team.map((member, i) => makeUnit(
+    'ally', member.sp, i, member.hp, member.maxHp, 1000, { alive: member.alive },
+  ));
+  const foes = enemies.map(enemy => makeUnit(
+    'enemy', enemy.sp, null, enemy.hp, enemy.maxHp, enemy.next ?? 0,
+    { traitTier: enemy.traitTier ?? 1, shiny: enemy.shiny === true },
+  ));
+  state.run.cur = {
+    kind: 'fight', t: 0, units: [...allies, ...foes],
+    haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [],
+  };
+  return { rules, state };
+}
+
+function captureBeat(options) {
+  const { rules, state } = captureScenario(options);
+  return rules.advance(state, 'beat');
+}
+
+test.each([
+  ['隊伍有空位', { teamSize: 2 }, true],
+  ['隊伍已滿且無人倒下', {}, false],
+  ['有夥伴倒下', { downCount: 1 }, true],
+  ['隊伍已滿且夥伴都存活', {}, false],
+  ['物種尚未捕過', { known: false }, true],
+  ['物種已捕過', { known: true }, false],
+  ['特質達出眾階級', { traitTier: 2 }, true],
+  ['特質普通且非異色', { traitTier: 1, shiny: false }, false],
+  ['目標為異色', { shiny: true }, true],
+  ['物種評分高於同定位最弱者', { stronger: true }, true],
+  ['物種評分不高於同定位最弱者', { stronger: false }, false],
+])('捕捉資格：%s → %s', (_name, options, eligible) => {
+  const result = captureBeat(options);
+  expect(result.events.some(event => event.code === 'captureAttempt')).toBe(eligible);
+});
+
+test('只嘗試剩餘血量最低的合格非守門者', () => {
+  const { rules, state } = captureScenario({
+    targets: [
+      { sp: 'z1s02', hp: 0.4, maxHp: 1, traitTier: 2, next: 0 },
+      { sp: 'z1s03', hp: 0.2, maxHp: 1, traitTier: 2, next: 50 },
+    ],
+  });
+  const result = rules.advance(state, 'beat');
+  expect(result.events.find(event => event.code === 'captureAttempt').target).toBe('z1s03');
+});
+
+test('捕捉率依稀有度、失血與天賦倍率計算', () => {
+  const fullCommon = captureBeat({ targetSp: 'z1s01', traitTier: 2, hp: 1, maxHp: 1, seed: 0 });
+  const halfCommon = captureBeat({ targetSp: 'z1s01', traitTier: 2, hp: 0.5, maxHp: 1, seed: 0 });
+  const halfUncommon = captureBeat({ targetSp: 'z1s03', traitTier: 2, hp: 0.5, maxHp: 1, seed: 0 });
+  const halfRare = captureBeat({ targetSp: 'z1s09', traitTier: 2, hp: 0.5, maxHp: 1, seed: 0 });
+  expect(fullCommon.events.some(event => event.code === 'captureSuccess')).toBe(false);
+  expect(halfCommon.events.some(event => event.code === 'captureSuccess')).toBe(true);
+  expect(halfUncommon.events.some(event => event.code === 'captureSuccess')).toBe(false);
+  expect(halfRare.events.some(event => event.code === 'captureSuccess')).toBe(false);
+
+  const withoutTalent = captureBeat({ targetSp: 'z1s01', traitTier: 2, hp: 1, maxHp: 1, seed: 65 });
+  const withTalent = captureBeat({ targetSp: 'z1s01', traitTier: 2, hp: 1, maxHp: 1, talent: 1, seed: 65 });
+  expect(withoutTalent.events.some(event => event.code === 'captureSuccess')).toBe(false);
+  expect(withTalent.events.some(event => event.code === 'captureSuccess')).toBe(true);
+});
+
+test('捕捉率上限為 95%', () => {
+  const amplified = load(content => { content.capture.talentBonus = [1]; });
+  const result = captureBeat({
+    content: amplified, targetSp: 'z1s01', traitTier: 2, hp: 0.001, maxHp: 1, talent: 1, seed: 36,
+  });
+  expect(result.events.some(event => event.code === 'captureAttempt')).toBe(true);
+  expect(result.events.some(event => event.code === 'captureSuccess')).toBe(false);
+});
+
+test('一場遭遇最多成功捕捉一隻', () => {
+  const { rules, state } = captureScenario({
+    targets: [
+      { sp: 'z1s02', hp: 0.01, maxHp: 1, traitTier: 2, next: 0 },
+      { sp: 'z1s03', hp: 0.02, maxHp: 1, traitTier: 2, next: 50 },
+    ],
+    seed: 0,
+  });
+  const first = rules.advance(state, 'beat');
+  expect(first.events.some(event => event.code === 'captureSuccess')).toBe(true);
+  const second = rules.advance(first.state, 'beat');
+  expect(second.events.some(event => event.code === 'captureAttempt')).toBe(false);
+  expect(second.state.run.caught).toHaveLength(1);
+  expect(second.state.run.cur.captures).toHaveLength(1);
+});
+
+test.each([
+  ['normal', 0, 1], ['normal', 4, 2], ['normal', 43, 3],
+  ['nightmare', 0, 1], ['nightmare', 4, 2], ['nightmare', 36, 3],
+  ['hell', 0, 1], ['hell', 2, 2], ['hell', 4, 3],
+])('難度 %s 依固定種子抽定特質階級 %i', (difficulty, seed, tier) => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  state.run.difficulty = difficulty;
+  state.run.plan[0] = 'fight';
+  state.captureRng = seed;
+  const result = rules.advance(state, 'beat');
+  expect(result.state.run.cur.units.find(unit => unit.side === 'enemy').traitTier).toBe(tier);
+});
+
+test('異色率使用 1/2000；遭遇文案只揭露階級與異色', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  state.run.plan[0] = 'fight';
+  state.captureRng = 0;
+  const shiny = rules.advance(state, 'beat').state.run.cur.units.find(unit => unit.side === 'enemy');
+  const { state: plainState } = start(shipped, { specs: ['z1s01'] });
+  plainState.run.plan[0] = 'fight';
+  plainState.captureRng = 1;
+  const plain = rules.advance(plainState, 'beat').state.run.cur.units.find(unit => unit.side === 'enemy');
+  expect(shipped.table.capture.shinyNumerator).toBe(1);
+  expect(shipped.table.capture.shinyDenominator).toBe(2000);
+  expect(shiny.shiny).toBe(true);
+  expect(plain.shiny).toBe(false);
+  expect(theme.captureSuccess).toBe('捕捉成功：{target}（特質階級 {traitTier}）{shiny}');
+  expect(theme.captureSuccess).not.toMatch(/\{trait\}|\{skills?\}/);
+});
+
+test('捕捉結果保留 1–2 個技能與三階特質', () => {
+  const one = captureBeat({ targetSp: 'z1s02', traitTier: 3, hp: 0.01, maxHp: 1, seed: 0 });
+  const two = captureBeat({ targetSp: 'z1s02', traitTier: 3, hp: 0.01, maxHp: 1, seed: 7 });
+  const capturedOne = one.state.run.caught[0];
+  const capturedTwo = two.state.run.caught[0];
+  expect(capturedOne.skills).toHaveLength(1);
+  expect(capturedTwo.skills).toHaveLength(2);
+  expect(capturedOne.skills.every(skill => shipped.table.species.z1s02.skills.includes(skill))).toBe(true);
+  expect(capturedTwo.skills.every(skill => shipped.table.species.z1s02.skills.includes(skill))).toBe(true);
+  expect(capturedOne.traitTier).toBe(3);
+  expect(capturedTwo.traitTier).toBe(3);
+});
+
+test('成功捕捉標記併入同一步勝利紀錄', () => {
+  const { rules, state } = captureScenario({
+    known: false, traitTier: 2, shiny: true, hp: 0.01, maxHp: 1, seed: 0,
+  });
+  const captured = rules.advance(state, 'beat');
+  expect(captured.events.some(event => event.code === 'captureSuccess')).toBe(true);
+  const fight = captured.state.run.cur;
+  const enemy = fight.units.find(unit => unit.side === 'enemy');
+  enemy.next = 1000;
+  for (const unit of fight.units) {
+    if (unit.side === 'ally') { unit.next = 1000; unit.atk = 1; }
+  }
+  const ally = fight.units.find(unit => unit.side === 'ally');
+  ally.next = 0;
+  ally.atk = 1000;
+  const result = rules.advance(captured.state, 'beat');
+  const record = result.events.find(event => event.kind === 'win');
+  expect(record.step).toBe(1);
+  expect(record.captures).toHaveLength(1);
+  expect(record.captures[0]).toMatchObject({
+    sp: 'z1s02', isNew: true, shiny: true, joined: false, allLocked: true,
+  });
+  expect(theme.encounterWin).toContain('{foes}');
+});
