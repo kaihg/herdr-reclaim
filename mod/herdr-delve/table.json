@@ -1,0 +1,6 @@
+{
+  "startArea": "z1a1",
+  "areas": [{ "code": "z1a1", "steps": 15 }],
+  "actions": ["survey", "sift", "uncover", "gather"],
+  "search": { "actions": ["survey", "sift", "uncover", "gather"], "base": 8, "minFactor": 0.6, "maxFactor": 1.4 }
+}

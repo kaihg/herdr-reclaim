@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "主角冒險：遊戲 tab", "command": "tab.new", "args": { "name": "主角冒險", "mod": "herdr-delve" } }]
+}
