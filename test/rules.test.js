@@ -5,7 +5,7 @@ import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
 import { campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
-import { campPageCommand } from '../mod/herdr-delve/camp-view.js';
+import { campControls, campPageCommand } from '../mod/herdr-delve/camp-view.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -906,4 +906,9 @@ test('營地難度頁籤命令切換所選難度', () => {
   const view = { campPage: true, campSection: 'next', campLayer: 'normal' };
   expect(campPageCommand(view, 'herdr-delve.selectLayer:hell')).toBe(true);
   expect(view.campLayer).toBe('hell');
+});
+
+test('營地頁入口持續可用，且出發只在營地顯示', () => {
+  expect(campControls({ run: null })).toEqual({ campPage: true, departure: true });
+  expect(campControls({ run: { cell: 'z1:normal' } })).toEqual({ campPage: true, departure: false });
 });

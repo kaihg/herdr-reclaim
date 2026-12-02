@@ -42,6 +42,10 @@ export function campSectionAfter(section, action, selected = null) {
   if (action === 'back') return null;
   return section;
 }
+
+export function campControls(state) {
+  return { campPage: true, departure: state.run === null };
+}
 const campSections = new Set(['next', 'mods', 'carry', 'talents', 'storage']);
 const campLayers = new Set(['normal', 'nightmare', 'hell', 'affix1', 'affix2', 'affix3', 'affix4', 'affix5', 'affix6']);
 

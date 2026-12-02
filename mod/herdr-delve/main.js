@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campPageCommand, campView } from './camp-view.js';
+import { campControls, campPageCommand, campView } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -198,6 +198,7 @@ export default class Delve extends View {
     if (g.error) return page.child(div().child(g.error));
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const run = g.state?.run;
+    const campActions = campControls(g.state);
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
     if (g.readOnly) page.child(div().child(g.readOnlyMessage || '存檔由較新版規則建立；目前為唯讀，請使用較新版 mod。'));
     const text = g.content.text;
@@ -231,9 +232,9 @@ export default class Delve extends View {
       page.child(div().text_size(22).child('營地'))
         .child(div().child(g.records.at(-1)?.outcome === 'retreat' ? '撤退了，在營地等你出發' : '在營地，等你出發'))
         .child(div().text_color(t.muted).child(names ? `帶出：${names}` : '倉庫裡還沒有夥伴。'))
-        .child(g.pendingIntervention ? div().text_color(t.accent).child(`⏳ 已收到「${interventionText(g.pendingIntervention)}」，下一拍生效`) : div())
-        .child(button('depart', '出發'))
-        .child(campButton());
+        .child(g.pendingIntervention ? div().text_color(t.accent).child(`⏳ 已收到「${interventionText(g.pendingIntervention)}」，下一拍生效`) : div());
+      if (campActions.departure) page.child(button('depart', '出發'));
+      if (campActions.campPage) page.child(campButton());
       for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {
         page.child(div().text_color(t.muted).child(recordText(g, event)));
       }
@@ -288,10 +289,10 @@ export default class Delve extends View {
     if (g.pendingIntervention) page.child(div().text_color(t.accent)
       .child(`⏳ 已收到「${interventionText(g.pendingIntervention)}」，下一拍生效`));
     const controls = narrow ? v_flex().gap(8) : h_flex().gap(8);
-    page.child(controls
-      .child(button('retreat', '撤退'))
-      .child(run.pendingRetreat ? button('cancelRetreat', '取消預約撤退') : button('reserveRetreat', '預約到下一位守門者前撤退'))
-      .child(campButton()));
+    controls.child(button('retreat', '撤退'))
+      .child(run.pendingRetreat ? button('cancelRetreat', '取消預約撤退') : button('reserveRetreat', '預約到下一位守門者前撤退'));
+    if (campActions.campPage) controls.child(campButton());
+    page.child(controls);
     return page;
   }
 }
