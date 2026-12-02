@@ -46,13 +46,40 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
-  const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess']);
-  codes.add('storageFull');
+  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess', 'storageFull']);
   function register(value, path) {
     code(value, path);
     if (codes.has(value)) invalid(path, `代號重複 ${value}`);
     codes.add(value);
+  }
+  const difficulty = table.difficulty;
+  fields(difficulty, 'table.difficulty', ['fixed', 'affixBase', 'guardianAffixExcludes', 'currencyStep', 'affixPool']);
+  if (!Array.isArray(difficulty.fixed) || difficulty.fixed.length !== 3) invalid('table.difficulty.fixed', '需要三個固定難度層');
+  for (const [i, layer] of difficulty.fixed.entries()) {
+    const path = `table.difficulty.fixed[${i}]`;
+    fields(layer, path, ['code', 'hp', 'atk', 'currency']);
+    register(layer.code, `${path}.code`);
+    for (const key of ['hp', 'atk', 'currency']) num(layer[key], `${path}.${key}`, { positive: true });
+  }
+  if (!difficulty.fixed.some(layer => layer.code === difficulty.affixBase)) invalid('table.difficulty.affixBase', '找不到詞綴層基準');
+  num(difficulty.currencyStep, 'table.difficulty.currencyStep', { positive: true });
+  if (!Array.isArray(difficulty.affixPool) || difficulty.affixPool.length !== 6) invalid('table.difficulty.affixPool', '詞綴池需要六種');
+  list(difficulty.affixPool, 'table.difficulty.affixPool').forEach((affix, i) => {
+    const path = `table.difficulty.affixPool[${i}]`;
+    object(affix, path);
+    for (const key of Object.keys(affix)) if (!['code', 'hp', 'atk', 'spd', 'leech', 'thorns', 'immune'].includes(key)) invalid(`${path}.${key}`, '未知欄位');
+    if (!Object.hasOwn(affix, 'code')) invalid(`${path}.code`, '缺欄位');
+    register(affix.code, `${path}.code`);
+    if (affix.immune !== true && !['hp', 'atk', 'spd', 'leech', 'thorns'].some(key => Object.hasOwn(affix, key))) invalid(path, '詞綴缺少效果');
+    for (const key of ['hp', 'atk', 'spd']) if (Object.hasOwn(affix, key)) num(affix[key], `${path}.${key}`, { positive: true });
+    for (const key of ['leech', 'thorns']) if (Object.hasOwn(affix, key)) num(affix[key], `${path}.${key}`, { min: 0, max: 1 });
+  });
+  if (difficulty.affixPool.filter(affix => affix.immune === true).length !== 1) invalid('table.difficulty.affixPool', '詞綴池需恰有一種免疫詞綴');
+  const guardianExclusions = list(difficulty.guardianAffixExcludes, 'table.difficulty.guardianAffixExcludes');
+  if (new Set(guardianExclusions).size !== guardianExclusions.length ||
+      guardianExclusions.some(code => !difficulty.affixPool.some(affix => affix.code === code))) {
+    invalid('table.difficulty.guardianAffixExcludes', '守門者排除詞綴必須不重複且存在於詞綴池');
   }
   const areaList = list(table.areas, 'table.areas');
   const areas = Object.create(null);
@@ -60,6 +87,9 @@ export function loadContent(table, theme) {
     const path = `table.areas[${i}]`;
     fields(area, path, ['code', 'steps', 'level', 'stat', 'species', 'gatekeeper', 'size']);
     register(area.code, `${path}.code`);
+    const zone = /^([a-z]\d+)a\d+$/.exec(area.code)?.[1];
+    if (!zone) invalid(`${path}.code`, '區域代號必須包含生態區與序號');
+    codes.add(zone);
     num(area.steps, `${path}.steps`, { positive: true, integer: true, min: 1 });
     num(area.level, `${path}.level`, { positive: true, integer: true, min: 1 });
     num(area.stat, `${path}.stat`, { positive: true });

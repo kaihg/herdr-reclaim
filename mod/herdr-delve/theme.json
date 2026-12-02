@@ -39,5 +39,15 @@
   "unlock": "解除了 {target} 的鎖定",
   "captureAttempt": "主角嘗試捕捉 {target}",
   "captureSuccess": "捕捉成功：{target}（特質階級 {traitTier}）{shiny}",
-  "storageFull": "倉庫已滿，{count} 隻沒有入庫"
+  "storageFull": "倉庫已滿，{count} 隻沒有入庫",
+  "strong": "強壯",
+  "berserk": "狂暴",
+  "swift": "迅捷",
+  "vampiric": "吸血",
+  "thorn": "荊棘",
+  "immune": "類型免疫",
+  "normal": "普通",
+  "nightmare": "惡夢",
+  "hell": "地獄",
+  "z1": "第一生態區"
 }

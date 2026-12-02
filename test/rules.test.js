@@ -3,6 +3,8 @@ import { createRules, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
+import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
+import { campSectionAfter, campView } from '../mod/herdr-delve/camp-view.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -224,7 +226,7 @@ test('技能：架勢讓受傷減半', () => {
   expect(first.events.some(e => e.effect === 'stance')).toBe(true);
   const later = ticks(rules, first.state, 8).events;
   const enemyHit = later.find(e => e.effect === 'hit' && e.side === 'enemy' && e.target === 'z1s01');
-  expect(enemyHit.value).toBeCloseTo(10 * 1.7 * 0.65 * 0.5, 5);
+  expect(enemyHit.value).toBeCloseTo(10 * 1.7 * 0.65 * 0.5 * 0.68, 5);
 });
 
 test('技能：反擊反彈 70%', () => {
@@ -719,4 +721,165 @@ test('成功捕捉標記併入同一步勝利紀錄', () => {
     sp: 'z1s02', isNew: true, shiny: true, joined: false, allLocked: true,
   });
   expect(theme.encounterWin).toContain('{foes}');
+});
+function stateAtCell(cell, seed = 83, content = shipped) {
+  const rules = createRules(content);
+  const state = newState(seed, content.table);
+  state.cell = cell;
+  state.unlocked = [cell];
+  return { rules, state: rules.advance(state, 'depart').state };
+}
+
+test('難度層套用普通、惡夢、地獄怪物血量與攻擊倍率', () => {
+  const spawn = difficulty => {
+    const { rules, state } = stateAtCell(`z1:${difficulty}`);
+    state.run.plan[0] = 'fight';
+    const result = rules.advance(state, 'beat').state;
+    return result.run.cur.units.find(unit => unit.side === 'enemy');
+  };
+  const normal = spawn('normal'), nightmare = spawn('nightmare'), hell = spawn('hell');
+  expect(nightmare.maxHp / normal.maxHp).toBeCloseTo(0.88 / 0.68, 12);
+  expect(hell.maxHp / normal.maxHp).toBeCloseTo(1.05 / 0.68, 12);
+  expect(nightmare.atk / normal.atk).toBeCloseTo(0.84 / 0.68, 12);
+  expect(hell.atk / normal.atk).toBeCloseTo(0.96 / 0.68, 12);
+});
+test('詞綴層每層提高 2% 卓越特質機率', () => {
+  expect(difficultyFor(shipped.table, 'affix1').trait[2]).toBeCloseTo(0.11, 12);
+  expect(difficultyFor(shipped.table, 'affix6').trait[2]).toBeCloseTo(0.21, 12);
+});
+
+
+test('第六詞綴層守門者只有 5 個詞綴且不含免疫', () => {
+  const { rules, state } = stateAtCell('z1:affix6');
+  state.run.area = 'z1a1';
+  state.run.areaIndex = 0;
+  state.run.step = shipped.areas.z1a1.steps;
+  state.run.cur = null;
+  const result = rules.advance(state, 'beat');
+  const boss = result.state.run.cur.units.find(unit => unit.gatekeeper);
+  const minions = result.state.run.cur.units.filter(unit => unit.side === 'enemy' && !unit.gatekeeper);
+  expect(boss.affixes).toHaveLength(5);
+  expect(new Set(boss.affixes).size).toBe(5);
+  expect(boss.affixes).not.toContain('immune');
+  expect(minions.every(unit => unit.affixes.length === 6 && new Set(unit.affixes).size === 6)).toBe(true);
+});
+
+test('難度貨幣倍率依普通、惡夢、地獄與詞綴層遞增', () => {
+  const content = load(t => {
+    t.search.base = 100;
+    t.search.minFactor = 1;
+    t.search.maxFactor = 1;
+  });
+  const search = difficulty => {
+    const { rules, state } = stateAtCell(`z1:${difficulty}`, 45, content);
+    state.run.plan[0] = 'search';
+    let current = state, records = [];
+    for (let i = 0; i < content.table.search.actions.length; i++) {
+      const next = rules.advance(current, 'beat');
+      current = next.state;
+      records.push(...next.events);
+    }
+    return records.find(event => event.kind === 'search').amount;
+  };
+  const normal = search('normal');
+  expect(search('nightmare')).toBe(Math.round(normal * 1.8));
+  expect(search('hell')).toBe(Math.round(normal * 2.8));
+  expect(search('affix1')).toBe(Math.round(normal * 2.8 * 1.3));
+  expect(search('affix6')).toBe(Math.round(normal * 2.8 * 1.3 ** 6));
+});
+
+test('新增生態區插入每個難度層，前一格已通關即解鎖新格', () => {
+  const areas = { ...shipped.areas };
+  for (let i = 1; i <= 4; i++) areas[`z2a${i}`] = { code: `z2a${i}` };
+  const cells = ladderCells(shipped.table, areas);
+  expect(cells.slice(0, 3)).toEqual(['z1:normal', 'z2:normal', 'z1:nightmare']);
+  expect(unlocksAfterClear(shipped.table, areas, ['z1:normal'])).toContain('z2:normal');
+});
+
+test('首次通關未改營地會自動前進；改過營地則下一局照選擇', () => {
+  const clearFinal = changed => {
+    const { rules, state } = stateAtCell('z1:normal');
+    state.run.cell = 'z1:normal';
+    state.run.areaIndex = 3;
+    state.run.area = 'z1a4';
+    state.run.step = shipped.areas.z1a4.steps;
+    state.run.campChanged = changed;
+    if (changed) {
+      state.unlocked.push('z1:nightmare');
+      state.cell = 'z1:nightmare';
+    }
+    state.run.cur = { kind: 'fight', t: 0, gatekeeper: 'z1g4', units: [
+      { side: 'ally', sp: 'z1s01', alive: true, hp: 45, maxHp: 45, member: 0 },
+    ] };
+    return rules.advance(state, 'beat').state;
+  };
+  const advanced = clearFinal(false);
+  expect(advanced.cleared).toContain('z1:normal');
+  expect(advanced.unlocked).toContain('z1:nightmare');
+  expect(advanced.run.cell).toBe('z1:nightmare');
+  const held = clearFinal(true);
+  expect(held.cell).toBe('z1:nightmare');
+  expect(held.run.cell).toBe('z1:nightmare');
+});
+
+test('已通關與已解鎖分開保存；選擇未解鎖格時回報先決格', () => {
+  const rules = createRules(shipped);
+  const state = newState(83, shipped.table);
+  state.cleared = ['z1:normal'];
+  state.unlocked = ['z1:normal', 'z1:nightmare'];
+  const rejected = rules.advance(state, 'setCell:z1:hell');
+  expect(rejected.state).toEqual(state);
+  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: expect.stringContaining('z1:nightmare') });
+  const chosen = rules.advance(state, 'setCell:z1:nightmare');
+  expect(chosen.state.cleared).toEqual(['z1:normal']);
+  expect(chosen.state.cell).toBe('z1:nightmare');
+});
+
+test('守門者可用詞綴由內容表排除免疫詞綴定義', () => {
+  expect(shipped.table.difficulty.guardianAffixExcludes).toEqual(['immune']);
+});
+
+test('行進中不能改本局格子，但可指定已解鎖的下一局格子', () => {
+  const { rules, state } = stateAtCell('z1:normal');
+  state.unlocked.push('z1:nightmare');
+  const sameRun = rules.advance(state, 'setCell:z1:normal');
+  expect(sameRun.state).toBe(state);
+  expect(sameRun.events[0]).toMatchObject({ type: 'reject', why: expect.stringContaining('不能更改') });
+  const nextRun = rules.advance(state, 'setCell:z1:nightmare');
+  expect(nextRun.state.run.cell).toBe('z1:normal');
+  expect(nextRun.state.cell).toBe('z1:nightmare');
+});
+
+test('營地頁模型顯示難度通關數、前線、重刷與本局/下一局標記', () => {
+  const state = newState(83, shipped.table);
+  let model = campView(state, shipped.table, shipped.areas, 'normal');
+  expect(model.layers[0]).toMatchObject({ code: 'normal', cleared: 0, total: 1, allUnlocked: true });
+  expect(model.rows[0]).toMatchObject({ cell: 'z1:normal', frontier: true, unlocked: true, nextRun: true });
+  state.run = { cell: 'z1:normal' };
+  state.cleared.push('z1:normal');
+  state.unlocked.push('z1:nightmare');
+  state.cell = 'z1:nightmare';
+  model = campView(state, shipped.table, shipped.areas, 'normal');
+  expect(model.rows[0]).toMatchObject({ cleared: true, inRun: true, nextRun: false });
+  expect(model.nextCell).toBe('z1:nightmare');
+});
+
+test('窄版營地先顯示目錄，選取內容後可返回目錄', () => {
+  const page = campSectionAfter(null, 'select', 'next');
+  expect(page).toBe('next');
+  expect(campSectionAfter(page, 'back')).toBeNull();
+});
+
+test('新生態區依已通關前置格解鎖，且保留既有解鎖', () => {
+  const areas = { ...shipped.areas };
+  for (let i = 1; i <= 4; i++) areas[`z2a${i}`] = { code: `z2a${i}` };
+  const state = {
+    cleared: ['z1:normal'],
+    unlocked: ['z1:normal', 'z1:affix6'],
+    cell: 'z1:normal',
+  };
+  expect(reconcileLadderState(state, shipped.table, areas)).toBe(true);
+  expect(state.unlocked).toContain('z1:affix6');
+  expect(state.unlocked).toContain('z2:normal');
+  expect(state.unlocked).not.toContain('z2:nightmare');
 });

@@ -1,3 +1,4 @@
+import { cellParts, difficultyFor, ladderCells, unlocksAfterClear } from './ladder.js';
 const TYPE_COUNT = 6;
 
 
@@ -5,9 +6,11 @@ const TYPE_COUNT = 6;
 const clone = value => JSON.parse(JSON.stringify(value));
 export function newState(seed, table) {
   const sp = table.starter.species;
+  const firstZone = /^([a-z]\d+)a\d+$/.exec(table.startArea)?.[1] || 'z1';
+  const firstCell = `${firstZone}:${table.difficulty.fixed[0].code}`;
   return {
     currency: 0,
-    rules: 2,
+    rules: 3,
     rng: seed >>> 0,
     captureRng: ((seed >>> 0) ^ 0x9E3779B9) >>> 0,
     nextId: 2,
@@ -15,17 +18,25 @@ export function newState(seed, table) {
     carry: [1],
     dex: {},
     talents: { catch: 0 },
+    cleared: [],
+    unlocked: [firstCell],
+    cell: firstCell,
     run: null,
   };
 }
+
 
 // One beat is one action; a step ends only on a record. Combat is fully derived
 // from the content table: stats, roles, rarity, area multipliers and skills.
 export function createRules({ table, areas }) {
   const areaList = Object.values(areas);
   function areaOf(code) { return areas[code]; }
-  function mixArea(state, areaIndex) {
-    const area = areaList[areaIndex];
+  function areasFor(cell) {
+    const [zone] = cellParts(cell);
+    return areaList.filter(area => area.code.startsWith(`${zone}a`));
+  }
+  function mixArea(state, areaIndex, selected = areaList) {
+    const area = selected[areaIndex];
     const mix = table.composition[Math.floor(rand(state) * table.composition.length)];
     const plan = [];
     for (let i = 0; i < mix.encounters; i++) plan.push('fight');
@@ -33,6 +44,7 @@ export function createRules({ table, areas }) {
     shuffle(state, plan);
     return { area, plan, mix: mix.code };
   }
+
   function rand(state) {
     let t = (state.rng = (state.rng + 0x6D2B79F5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -92,6 +104,10 @@ export function createRules({ table, areas }) {
   function xpNeed(level) { return Math.round(table.xp.need * Math.pow(level, table.xp.power)); }
 
   function startRun(state, events = []) {
+    const cell = state.cell || `${/^([a-z]\d+)a\d+$/.exec(table.startArea)?.[1] || 'z1'}:normal`;
+    const [zone, difficulty] = cellParts(cell);
+    const selectedAreas = areasFor(cell);
+    if (!selectedAreas.length) return null;
     const ids = new Set(state.carry);
     let carried = state.storage.filter(ind => ids.has(ind.id)).slice(0, table.combat.teamSize);
     if (!carried.length) carried = state.storage.slice(0, table.combat.teamSize);
@@ -99,15 +115,18 @@ export function createRules({ table, areas }) {
       const st = stats(1, ind.sp, ind.trait);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
-    const { area, plan, mix } = mixArea(state, 0);
+    const { area, plan, mix } = mixArea(state, 0, selectedAreas);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
-    return { area: area.code, areaIndex: 0, step: 1, action: 0, gains: 0, complete: false, level: 1,
-      xp: 0, team, plan, cur: null, scrolls: table.baseScrolls, supply: 0, caught: [], difficulty: state.difficulty || 'normal' };
+    return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
+      step: 1, action: 0, gains: 0, complete: false, level: 1, xp: 0, team, plan, cur: null,
+      scrolls: table.baseScrolls, supply: 0, caught: [], difficulty, campChanged: false };
   }
 
   function makeUnit(state, side, sp, level, trait, hp, skills, member, gatekeeper = false, difficulty = 'normal') {
     const st = stats(level, sp, trait, gatekeeper);
+    const ratio = st.hp ? hp / st.hp : 1;
     const species = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
+    const layer = difficultyFor(table, difficulty) || difficultyFor(table, 'normal');
     const unit = {
       side, sp, level, trait, skills: skills.slice(), member,
       role: species.role, type: species.type,
@@ -115,14 +134,30 @@ export function createRules({ table, areas }) {
       next: 100 / st.spd, cd: {}, taken: 1, skill: 1, cdMinus: 0, lowAtk: 1, regen: 0,
       taunt: 0, stance: 0, stanceMult: 1, counter: 0, counterRatio: 0,
       cover: 0, coverBy: null, coverUntil: 0, weak: 0, dot: 0, dotLeft: 0, dotCode: '',
-      gatekeeper,
+      gatekeeper, affixes: [],
     };
+    if (side === 'enemy') {
+      unit.maxHp *= layer.hp;
+      unit.atk *= layer.atk;
+      unit.hp = unit.maxHp * ratio;
+      unit.spd = st.spd;
+      const pool = gatekeeper
+        ? table.difficulty.affixPool.filter(affix => !table.difficulty.guardianAffixExcludes.includes(affix.code))
+        : table.difficulty.affixPool;
+      const count = Math.min(layer.affixLevel, pool.length);
+      unit.affixes = shuffle(state, pool.slice()).slice(0, count).map(affix => affix.code);
+      for (const code of unit.affixes) {
+        const affix = table.difficulty.affixPool.find(entry => entry.code === code);
+        if (affix.hp) { unit.hp *= affix.hp; unit.maxHp *= affix.hp; }
+        if (affix.atk) unit.atk *= affix.atk;
+        if (affix.spd) { unit.spd *= affix.spd; unit.next = 100 / unit.spd; }
+        if (affix.immune) unit.immuneType = Math.floor(rand(state) * TYPE_COUNT);
+        if (affix.leech) unit.leech = affix.leech;
+        if (affix.thorns) unit.thorns = affix.thorns;
+      }
+    }
     if (side === 'enemy' && !gatekeeper) {
-      const chances = (table.capture.traitTierChance[difficulty] || table.capture.traitTierChance.normal).slice();
-      const affixLevel = Number(difficulty.match(/^affix(\d+)$/)?.[1] || 0);
-      const bonus = Math.min(chances[0], affixLevel * table.capture.traitTierChance.affixBonus);
-      chances[0] -= bonus;
-      chances[2] += bonus;
+      const chances = layer.trait.slice();
       const roll = randCapture(state);
       unit.traitTier = roll < chances[0] ? 1 : roll < chances[0] + chances[1] ? 2 : 3;
       unit.shiny = randCapture(state) < table.capture.shinyNumerator / table.capture.shinyDenominator;
@@ -140,12 +175,12 @@ export function createRules({ table, areas }) {
       const units = run.team.map((member, i) => makeUnit(state, 'ally', member.sp, run.level, member.trait,
         member.alive ? member.hp : 0, member.skills, i));
       const st = stats(level, sp, null, true);
-      units.push(makeUnit(state, 'enemy', sp, level, null, st.hp, boss.skills, null, true));
+      units.push(makeUnit(state, 'enemy', sp, level, null, st.hp, boss.skills, null, true, run.difficulty));
       const minionLevel = area.level + table.levelSpread;
       const pool = area.species.map(code => [code, table.rarity[table.species[code].rarity].weight]);
       for (let i = 0; i < table.gatekeeper.minions; i++) {
         const minion = pick(state, pool), minionStats = stats(minionLevel, minion, null);
-        units.push(makeUnit(state, 'enemy', minion, minionLevel, null, minionStats.hp, table.species[minion].skills.slice(0, 2), null, false, run.difficulty || 'normal'));
+        units.push(makeUnit(state, 'enemy', minion, minionLevel, null, minionStats.hp, table.species[minion].skills.slice(0, 2), null, false, run.difficulty));
       }
       return { kind: 'fight', t: 0, gatekeeper: sp, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
     }
@@ -172,14 +207,15 @@ export function createRules({ table, areas }) {
       run.action = cur.done;
       return;
     }
-    const amount = Math.round(search.base * (search.minFactor + rand(state) * (search.maxFactor - search.minFactor)));
+    const amount = Math.round(search.base * (search.minFactor + rand(state) * (search.maxFactor - search.minFactor))
+      * (difficultyFor(table, run.difficulty)?.currency || 1));
     run.gains += amount;
     events.push({ type: 'record', kind: 'search', step: run.step, area: run.area, amount });
     endStep(state, events);
   }
 
   function endStep(state, events) {
-    const run = state.run, area = areaOf(run.area);
+    const run = state.run, area = areaOf(run.area), selected = run.areas.map(areaOf);
     while (run.xp >= xpNeed(run.level)) {
       run.xp -= xpNeed(run.level);
       run.level++;
@@ -196,12 +232,12 @@ export function createRules({ table, areas }) {
     }
     run.cur = null;
     if (run.step >= area.steps) {
-      if (run.areaIndex + 1 >= areaList.length) {
+      if (run.areaIndex + 1 >= selected.length) {
         finishRun(state, events, 'clear');
         return;
       }
       run.areaIndex++;
-      const next = mixArea(state, run.areaIndex);
+      const next = mixArea(state, run.areaIndex, selected);
       run.area = next.area.code;
       run.plan = next.plan;
       run.step = 1;
@@ -214,7 +250,21 @@ export function createRules({ table, areas }) {
     const settled = outcome === 'death' ? Math.floor(run.gains * table.deathSettlement) : run.gains;
     const catches = settleCaptures(state, run);
     state.currency = (state.currency || 0) + settled;
-    const record = { type: 'record', kind: 'end', outcome, area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 };
+    let unlockedCell = null;
+    if (outcome === 'clear') {
+      const firstClear = !state.cleared.includes(run.cell);
+      if (firstClear) state.cleared.push(run.cell);
+      const unlocked = new Set([...(state.unlocked || []), ...unlocksAfterClear(table, areas, state.cleared)]);
+      state.unlocked = [...unlocked];
+      const ladder = ladderCells(table, areas);
+      const next = ladder[ladder.indexOf(run.cell) + 1];
+      if (firstClear && next) {
+        unlockedCell = next;
+        if (!run.campChanged && state.cell === run.cell) state.cell = next;
+      }
+    }
+    const record = { type: 'record', kind: 'end', outcome, cell: run.cell, unlocked: unlockedCell,
+      area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 };
     if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
     events.push(record);
     if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
@@ -266,7 +316,8 @@ export function createRules({ table, areas }) {
       const cover = fight.units[target.coverBy];
       if (cover?.alive) { target = cover; covered = true; }
     }
-    const mult = typeMult(attacker.type, target.type);
+    let mult = typeMult(attacker.type, target.type);
+    if (target.immuneType === attacker.type) mult = 0;
     let value = atkOf(fight, attacker) * power * mult
       * (1 - table.combat.spread / 2 + table.combat.spread * rand(state));
     if (isSkill) value *= attacker.skill;
@@ -274,6 +325,13 @@ export function createRules({ table, areas }) {
     if (target.role === 'grd') value *= table.combat.guardTaken;
     if (target.stance > fight.t) value *= target.stanceMult;
     target.hp -= value;
+    if (value > 0 && attacker.leech) attacker.hp = Math.min(attacker.maxHp, attacker.hp + value * attacker.leech);
+    if (value > 0 && target.thorns && attacker.alive) {
+      const reflected = value * target.thorns;
+      attacker.hp -= reflected;
+      events.push({ type: 'action', code: 'thorn', effect: 'reflect', actor: target.sp, target: attacker.sp, value: reflected });
+      if (attacker.hp <= 0) down(state, fight, attacker, events);
+    }
     events.push({ type: 'action', code, effect: 'hit', side: attacker.side, actor: attacker.sp,
       target: target.sp, targetSide: target.side, value, mult, covered });
     if (target.hp <= 0) down(state, fight, target, events);
@@ -587,6 +645,20 @@ export function createRules({ table, areas }) {
   }
 
   function advance(state, input) {
+    const cellMatch = typeof input === 'string' ? /^setCell:(.+)$/.exec(input) : null;
+    if (cellMatch) {
+      const cell = cellMatch[1];
+      const ladder = ladderCells(table, areas);
+      if (state.run?.cell === cell) return { state, events: [{ type: 'reject', what: cell, why: '這一局的格子不能更改；改選其他已解鎖格子只影響下一局' }] };
+      if (!(state.unlocked || []).includes(cell)) {
+        const previous = ladder[ladder.indexOf(cell) - 1] || ladder[0];
+        return { state, events: [{ type: 'reject', what: cell, why: `尚未解鎖，請先通關「${previous}」` }] };
+      }
+      const next = clone(state);
+      next.cell = cell;
+      if (next.run) next.run.campChanged = true;
+      return { state: next, events: [{ type: 'action', code: 'setCell', cell }] };
+    }
     if (input === 'depart') {
       if (state.run) return { state, events: [] };
       const next = clone(state);

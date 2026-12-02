@@ -1,0 +1,44 @@
+import { ladderCells } from './ladder.js';
+
+export function campView(state, table, areas, layer) {
+  const cells = ladderCells(table, areas);
+  const current = cells.findIndex(cell => cell === (state.run?.cell || state.cell));
+  const frontier = cells.find(cell => !state.cleared.includes(cell)) || cells[cells.length - 1];
+  const layers = table.difficulty.fixed.map(entry => entry.code);
+  for (let i = 1; i <= table.difficulty.affixPool.length; i++) layers.push(`affix${i}`);
+  return {
+    cells,
+    frontier,
+    nextCell: cells[Math.max(0, current + 1)] || frontier,
+    sameAsRun: !state.run || state.cell === state.run.cell,
+    layers: layers.map(code => {
+      const members = cells.filter(cell => cell.endsWith(`:${code}`));
+      const cleared = members.filter(cell => state.cleared.includes(cell)).length;
+      return {
+        code, cleared, total: members.length,
+        allUnlocked: members.every(cell => state.unlocked.includes(cell)),
+        allCleared: members.length > 0 && cleared === members.length,
+        selected: state.cell.endsWith(`:${code}`),
+      };
+    }),
+    rows: cells.filter(cell => cell.endsWith(`:${layer}`)).map(cell => {
+      const index = cells.indexOf(cell);
+      return {
+        cell,
+        zone: cell.slice(0, cell.lastIndexOf(':')),
+        cleared: state.cleared.includes(cell),
+        unlocked: state.unlocked.includes(cell),
+        frontier: cell === frontier,
+        required: cells[index - 1] || cells[0],
+        inRun: state.run?.cell === cell,
+        nextRun: state.cell === cell,
+      };
+    }),
+  };
+}
+
+export function campSectionAfter(section, action, selected = null) {
+  if (action === 'select') return selected;
+  if (action === 'back') return null;
+  return section;
+}

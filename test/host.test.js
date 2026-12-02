@@ -138,7 +138,7 @@ test('遭遇在步末存檔；重開後保留勝場紀錄與目前動作', async
   combat.stat.hp = 1;
   combat.stat.atk = 100;
   combat.combat.spread = 0;
-  combat.areas[0] = { code: 'z1a1', steps: 2, level: 1, stat: 1, species: ['z1s02'], gatekeeper: 'z1g1', size: [[1, 1]] };
+  for (const mix of combat.composition) { mix.encounters = 1; mix.searches = 0; }
   const s = sandbox(combat), h = await s.open();
   await h.depart();
   for (let i = 0; i < 20 && !h.records.some(record => record.kind === 'win'); i++) await s.tick();
@@ -216,7 +216,7 @@ test('規則改版保留永久資料、本局全額結算並停在營地', async
   const old = { state: { rules: 1, currency: 12, storage: [{ id: 8 }], carry: [8], run: { gains: 34 } }, records: [], action: null };
   s.files.set(save, JSON.stringify(old));
   const h = await s.open();
-  expect(h.state.rules).toBe(2);
+  expect(h.state.rules).toBe(3);
   expect(h.state.currency).toBe(46);
   expect(h.state.storage).toEqual([{ id: 8 }]);
   expect(h.state.carry).toEqual([8]);
@@ -227,7 +227,7 @@ test('規則改版保留永久資料、本局全額結算並停在營地', async
 test('較新版存檔只讀，介入不推進也不寫入', async () => {
   const s = sandbox();
   s.files.set(save, '{broken');
-  s.files.set(backup, JSON.stringify({ state: { rules: 3, currency: 90, run: null }, action: null }));
+  s.files.set(backup, JSON.stringify({ state: { rules: 4, currency: 90, run: null }, action: null }));
   const h = await s.open();
   expect(h.readOnly).toBe(true);
   const before = [...s.files];
@@ -306,7 +306,7 @@ test('關閉與進行中的存檔序列化；推進器交接等到 close 完成'
 
 test('原生讀取失敗時改讀可用備份', async () => {
   const s = sandbox(), primary = 'x'.repeat(1024 * 1024 + 10);
-  const backupText = JSON.stringify({ state: { rules: 2, currency: 55, storage: [], carry: [], run: null }, action: null });
+  const backupText = JSON.stringify({ state: { rules: 3, currency: 55, storage: [], carry: [], run: null }, action: null });
   s.files.set(save, primary);
   s.files.set(backup, backupText);
   s.world.readFailures.add(save);
@@ -324,7 +324,7 @@ test('原生讀取失敗時改讀可用備份', async () => {
 test('初始化未完成即 close 時不覆寫待復原的主檔與唯一有效備份', async () => {
   const s = sandbox();
   const primary = '{corrupt';
-  const backupText = JSON.stringify({ state: { rules: 2, currency: 10, storage: [], carry: [], run: null }, action: null });
+  const backupText = JSON.stringify({ state: { rules: 3, currency: 10, storage: [], carry: [], run: null }, action: null });
   s.files.set(save, primary);
   s.files.set(backup, backupText);
   let signalStarted, releaseRead;
@@ -348,7 +348,7 @@ test('初始化未完成即 close 時不覆寫待復原的主檔與唯一有效�
 
 test('備份無法讀取時保護有效主檔並唯讀', async () => {
   const s = sandbox();
-  const primary = JSON.stringify({ state: { rules: 2, currency: 21, storage: [], carry: [], run: null }, action: null });
+  const primary = JSON.stringify({ state: { rules: 3, currency: 21, storage: [], carry: [], run: null }, action: null });
   const backupText = 'unreadable';
   s.files.set(save, primary);
   s.files.set(backup, backupText);
@@ -408,4 +408,35 @@ test('鎖定操作經共享介入佇列套用並存檔', async () => {
   expect(h.state.run.team[0].locked).toBe(false);
   expect(h.pendingIntervention).toBeNull();
   expect(JSON.parse(s.files.get(save)).state.run.team[0].locked).toBe(false);
+});
+test('接縫 B：營地格子選擇排隊，套用後只修改下一局配置', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.unlocked.push('z1:nightmare');
+  await h.depart();
+  const currentCell = h.state.run.cell;
+  expect(h.intervene('setCell:z1:nightmare')).toBe(true);
+  expect(h.pendingIntervention).toBe('setCell:z1:nightmare');
+  await s.tick();
+  expect(h.state.run.cell).toBe(currentCell);
+  expect(h.state.cell).toBe('z1:nightmare');
+  expect(h.state.run.campChanged).toBe(true);
+  expect(JSON.parse(s.files.get(save)).state.cell).toBe('z1:nightmare');
+  expect(h.intervene('retreat')).toBe(true);
+  await s.tick();
+  expect(h.state.run).toBeNull();
+  expect(await h.depart()).toBe(true);
+  expect(h.state.run.cell).toBe('z1:nightmare');
+  await h.close();
+});
+
+test('接縫 B：被拒的未解鎖格顯示原因並在四秒後清除', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('setCell:z1:nightmare')).toBe(true);
+  await s.tick();
+  expect(h.state.cell).toBe('z1:normal');
+  expect(h.rejection).toMatchObject({ what: 'z1:nightmare' });
+  expect(h.rejection.why).toContain('z1:normal');
+  await s.tick(4000);
+  expect(h.rejection).toBeNull();
+  await h.close();
 });

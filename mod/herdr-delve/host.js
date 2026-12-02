@@ -1,10 +1,11 @@
 import { activity } from './activity.js';
 import { readContent } from './content.js';
 import { createRules, newState } from './rules.js';
+import { reconcileLadderState } from './ladder.js';
 
 const INTERVAL = 2000;
 const REST_DELAY = 5000;
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 const SAVE_LIMIT = 512 * 1024;
 const READ_LIMIT = 1024 * 1024;
 
@@ -87,6 +88,7 @@ export class Expedition {
   }
 
   get pendingIntervention() { return this.runtime.pending; }
+  get rejection() { return this.runtime.rejection; }
 
   claim(now) {
     const runtime = this.runtime;
@@ -107,6 +109,7 @@ export class Expedition {
     runtime.action = this.action;
     runtime.records = this.records;
     runtime.resting = this.resting;
+    runtime.rejection = this.rejection;
     runtime.saveText = this.previous;
     runtime.backupText = this.backup;
     runtime.logText = this.logPrevious;
@@ -181,6 +184,11 @@ export class Expedition {
           this.readOnlyMessage = `存檔由較新版規則建立；目前為唯讀，請使用較新版 mod：${this.path}`;
         } else if (this.state.rules < RULES_VERSION && !this.readOnly) {
           this.state = { ...this.state, rules: RULES_VERSION };
+          const zone = /^([a-z]\d+)a\d+$/.exec(this.content.table.startArea)?.[1] || 'z1';
+          const first = `${zone}:${this.content.table.difficulty.fixed[0].code}`;
+          this.state.cleared = Array.isArray(this.state.cleared) ? this.state.cleared : [];
+          this.state.unlocked = Array.isArray(this.state.unlocked) ? this.state.unlocked : [first];
+          this.state.cell = this.state.cell || first;
           if (this.state.run) {
             const settled = this.state.run.gains;
             this.state.currency += settled;
@@ -191,6 +199,7 @@ export class Expedition {
         }
       }
 
+      if (!this.readOnly && reconcileLadderState(this.state, this.content.table, this.content.areas)) this.migrated = true;
       this.previous = primary.text;
       this.backup = backup.text;
       const log = await this.api.readTextFile(this.recordsPath);
@@ -280,9 +289,10 @@ export class Expedition {
   intervene(input) {
     const state = this.runtime.state || this.state;
     const lock = typeof input === 'string' && /^lock:\d+$/.test(input);
+    const cell = typeof input === 'string' && /^setCell:.+$/.test(input);
     if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
-    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock) return false;
-    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5))) : state.run === null) return false;
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell) return false;
+    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5))) : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
     this.runtime.queue.push(input);
@@ -304,6 +314,11 @@ export class Expedition {
         if (changed || this.runtime.error) this.syncRuntime();
         return changed;
       }
+      if (this.rejection && this.rejection.until <= this.api.now()) {
+        this.runtime.rejection = null;
+        this.publishRuntime();
+        return true;
+      }
       const elapsed = now - (this.previousTick ?? now - INTERVAL);
       this.previousTick = now;
       if (elapsed > 2 * INTERVAL || elapsed <= 0) return false;
@@ -314,7 +329,10 @@ export class Expedition {
         this.interventions.shift();
         const { state, events } = this.rules.advance(this.state, input);
         this.state = state;
-        for (const event of events) if (event.type === 'action') this.action = event;
+        for (const event of events) {
+          if (event.type === 'action') this.action = event;
+          if (event.type === 'reject') this.runtime.rejection = { ...event, until: now + 4000 };
+        }
         const records = events.filter(event => event.type === 'record');
         if (records.length) await this.persistRecords(records);
         else await this.save();

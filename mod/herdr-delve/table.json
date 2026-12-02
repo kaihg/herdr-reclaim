@@ -1,5 +1,23 @@
 {
   "startArea": "z1a1",
+  "difficulty": {
+    "fixed": [
+      { "code": "normal", "hp": 0.68, "atk": 0.68, "currency": 1 },
+      { "code": "nightmare", "hp": 0.88, "atk": 0.84, "currency": 1.8 },
+      { "code": "hell", "hp": 1.05, "atk": 0.96, "currency": 2.8 }
+    ],
+    "affixBase": "hell",
+    "guardianAffixExcludes": ["immune"],
+    "currencyStep": 1.3,
+    "affixPool": [
+      { "code": "strong", "hp": 1.18 },
+      { "code": "berserk", "atk": 1.14 },
+      { "code": "swift", "spd": 1.11 },
+      { "code": "vampiric", "leech": 0.18 },
+      { "code": "thorn", "thorns": 0.11 },
+      { "code": "immune", "immune": true }
+    ]
+  },
   "composition": [
     { "code": "fight", "encounters": 10, "searches": 4 },
     { "code": "even", "encounters": 7, "searches": 7 },
