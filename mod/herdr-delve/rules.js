@@ -6,6 +6,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 export function newState(seed, table) {
   const sp = table.starter.species;
   return {
+    currency: 0,
     rules: 1,
     rng: seed >>> 0,
     nextId: 2,
@@ -18,9 +19,17 @@ export function newState(seed, table) {
 // One beat is one action; a step ends only on a record. Combat is fully derived
 // from the content table: stats, roles, rarity, area multipliers and skills.
 export function createRules({ table, areas }) {
-  const areaStats = Object.values(areas).map(area => area.stat);
+  const areaList = Object.values(areas);
   function areaOf(code) { return areas[code]; }
-
+  function mixArea(state, areaIndex) {
+    const area = areaList[areaIndex];
+    const mix = table.composition[Math.floor(rand(state) * table.composition.length)];
+    const plan = [];
+    for (let i = 0; i < mix.encounters; i++) plan.push('fight');
+    for (let i = 0; i < mix.searches; i++) plan.push('search');
+    shuffle(state, plan);
+    return { area, plan, mix: mix.code };
+  }
   function rand(state) {
     let t = (state.rng = (state.rng + 0x6D2B79F5) >>> 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -46,15 +55,16 @@ export function createRules({ table, areas }) {
     return values;
   }
 
-  function stats(level, sp, trait) {
-    const species = table.species[sp];
-    const role = table.roleStat[species.role];
+  function stats(level, sp, trait, gatekeeper = false) {
+    const entity = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
+    const role = table.roleStat[entity.role];
+    const areaStat = areaList[entity.area].stat;
     const scale = 1 + table.stat.growth * (level - 1);
-    const rarity = table.rarity[species.rarity].stat;
-    const areaStat = areaStats[species.area];
+    const rarity = gatekeeper ? 1 : table.rarity[entity.rarity].stat;
     let hp = table.stat.hp * role.hp * rarity * areaStat * scale;
     let atk = table.stat.atk * role.atk * rarity * areaStat * scale;
     let spd = table.stat.spd * role.spd;
+    if (gatekeeper) { hp *= table.gatekeeper.hp; atk *= table.gatekeeper.atk; }
     const fx = trait ? table.traits[trait] : null;
     if (fx?.hp) hp *= fx.hp;
     if (fx?.atk) atk *= fx.atk;
@@ -71,8 +81,7 @@ export function createRules({ table, areas }) {
 
   function xpNeed(level) { return Math.round(table.xp.need * Math.pow(level, table.xp.power)); }
 
-  function startRun(state) {
-    const area = areaOf(table.startArea);
+  function startRun(state, events = []) {
     const ids = new Set(state.carry);
     let carried = state.storage.filter(ind => ids.has(ind.id)).slice(0, table.combat.teamSize);
     if (!carried.length) carried = state.storage.slice(0, table.combat.teamSize);
@@ -80,16 +89,15 @@ export function createRules({ table, areas }) {
       const st = stats(1, ind.sp, ind.trait);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true };
     });
-    const plan = [];
-    for (let i = 0; i < area.encounters; i++) plan.push('fight');
-    for (let i = 0; i < area.steps - area.encounters; i++) plan.push('search');
-    shuffle(state, plan);
-    return { area: area.code, step: 1, action: 0, gains: 0, complete: false, level: 1, xp: 0, team, plan, cur: null };
+    const { area, plan, mix } = mixArea(state, 0);
+    events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
+    return { area: area.code, areaIndex: 0, step: 1, action: 0, gains: 0, complete: false, level: 1,
+      xp: 0, team, plan, cur: null, scrolls: table.baseScrolls, supply: 0 };
   }
 
-  function makeUnit(side, sp, level, trait, hp, skills, member) {
-    const st = stats(level, sp, trait);
-    const species = table.species[sp];
+  function makeUnit(side, sp, level, trait, hp, skills, member, gatekeeper = false) {
+    const st = stats(level, sp, trait, gatekeeper);
+    const species = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     return {
       side, sp, level, trait, skills: skills.slice(), member,
       role: species.role, type: species.type,
@@ -102,19 +110,35 @@ export function createRules({ table, areas }) {
 
   function enterStep(state) {
     const run = state.run;
-    if (run.plan[run.step - 1] === 'search') return { kind: 'search', done: 0 };
     const area = areaOf(run.area);
+    if (run.step === area.steps) {
+      const sp = area.gatekeeper, boss = table.gatekeepers[sp];
+      const level = area.level + table.gatekeeperLevelBonus;
+      const units = run.team.map((member, i) => makeUnit('ally', member.sp, run.level, member.trait,
+        member.alive ? member.hp : 0, member.skills, i));
+      const st = stats(level, sp, null, true);
+      units.push(makeUnit('enemy', sp, level, null, st.hp, boss.skills, null, true));
+      const minionLevel = area.level + table.levelSpread;
+      const pool = area.species.map(code => [code, table.rarity[table.species[code].rarity].weight]);
+      for (let i = 0; i < table.gatekeeper.minions; i++) {
+        const minion = pick(state, pool), minionStats = stats(minionLevel, minion, null);
+        units.push(makeUnit('enemy', minion, minionLevel, null, minionStats.hp, table.species[minion].skills.slice(0, 2), null));
+      }
+      return { kind: 'fight', t: 0, gatekeeper: sp, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1 };
+    }
+    if (run.plan[run.step - 1] === 'search') return { kind: 'search', done: 0 };
     const units = run.team.map((member, i) => makeUnit('ally', member.sp, run.level, member.trait,
       member.alive ? member.hp : 0, member.skills, i));
     const size = pick(state, area.size);
     const pool = area.species.map(sp => [sp, table.rarity[table.species[sp].rarity].weight]);
+    const level = area.level + Math.min(table.levelSpread, Math.floor((run.step - 1) / (area.steps - 1) * (table.levelSpread + 1)));
     for (let i = 0; i < size; i++) {
-      const sp = pick(state, pool);
-      const st = stats(area.level, sp, null);
-      units.push(makeUnit('enemy', sp, area.level, null, st.hp, table.species[sp].skills.slice(0, 2), null));
+      const sp = pick(state, pool), st = stats(level, sp, null);
+      units.push(makeUnit('enemy', sp, level, null, st.hp, table.species[sp].skills.slice(0, 2), null));
     }
     return { kind: 'fight', t: 0, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1 };
   }
+
 
   function searchBeat(state, events) {
     const run = state.run, cur = run.cur, search = table.search;
@@ -148,8 +172,26 @@ export function createRules({ table, areas }) {
       if (member.alive) member.hp = Math.min(member.maxHp, member.hp + member.maxHp * table.combat.regen);
     }
     run.cur = null;
-    if (run.step >= area.steps) run.complete = true;
-    else { run.step++; run.action = 0; }
+    if (run.step >= area.steps) {
+      if (run.areaIndex + 1 >= areaList.length) {
+        finishRun(state, events, 'clear');
+        return;
+      }
+      run.areaIndex++;
+      const next = mixArea(state, run.areaIndex);
+      run.area = next.area.code;
+      run.plan = next.plan;
+      run.step = 1;
+      events.push({ type: 'record', kind: 'composition', area: run.area, composition: next.mix });
+    } else { run.step++; run.action = 0; }
+  }
+
+  function finishRun(state, events, outcome) {
+    const run = state.run;
+    const settled = outcome === 'death' ? Math.floor(run.gains * table.deathSettlement) : run.gains;
+    state.currency = (state.currency || 0) + settled;
+    events.push({ type: 'record', kind: 'end', outcome, area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 });
+    state.run = startRun(state, events);
   }
 
   function foesOf(fight, unit) { return fight.units.filter(x => x.alive && x.side !== unit.side); }
@@ -182,7 +224,8 @@ export function createRules({ table, areas }) {
     unit.alive = false;
     unit.hp = 0;
     if (unit.side === 'enemy') {
-      const xp = table.xp.perLevel * unit.level;
+      const multiplier = fight.gatekeeper === unit.sp ? table.xp.gatekeeperMultiplier : 1;
+      const xp = table.xp.perLevel * unit.level * multiplier;
       state.run.xp += xp;
       events.push({ type: 'kill', sp: unit.sp, level: unit.level, xp });
     }
@@ -341,6 +384,14 @@ export function createRules({ table, areas }) {
     const enemies = fight.units.some(u => u.side === 'enemy' && u.alive);
     if (!allies) wipe(state, events);
     else if (!enemies) win(state, events);
+    else if (fight.t > table.fightCap) {
+      if (fight.gatekeeper) wipe(state, events);
+      else {
+        writeBack(run, fight);
+        events.push({ type: 'record', kind: 'flee', step: run.step, area: run.area, actions: fight.t });
+        endStep(state, events);
+      }
+    }
   }
 
   function counts(units) {
@@ -376,11 +427,27 @@ export function createRules({ table, areas }) {
     writeBack(run, fight);
     events.push({ type: 'record', kind: 'wipe', step: run.step, area: run.area, actions: fight.t,
       foes: counts(fight.units.filter(u => u.side === 'enemy')) });
-    state.run = null;
+    if (run.scrolls <= 0) {
+      finishRun(state, events, 'death');
+      return;
+    }
+    run.scrolls--;
+    run.supply = table.scrollBeats;
+    run.cur = null;
+    events.push({ type: 'record', kind: 'supply', step: run.step, area: run.area });
   }
 
   function beat(state, events) {
     const run = state.run;
+    if (run.supply > 0) {
+      run.supply--;
+      events.push({ type: 'action', code: 'supply' });
+      if (!run.supply) for (const member of run.team) {
+        member.alive = true;
+        member.hp = member.maxHp;
+      }
+      return;
+    }
     if (!run.cur) run.cur = enterStep(state);
     if (run.cur.kind === 'search') searchBeat(state, events);
     else fightBeat(state, events);
@@ -390,8 +457,9 @@ export function createRules({ table, areas }) {
     if (input === 'depart') {
       if (state.run) return { state, events: [] };
       const next = clone(state);
-      next.run = startRun(next);
-      return { state: next, events: [] };
+      const events = [];
+      next.run = startRun(next, events);
+      return { state: next, events };
     }
     if (input !== 'beat' || !state.run || state.run.complete) return { state, events: [] };
     const next = clone(state);

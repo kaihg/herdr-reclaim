@@ -47,7 +47,9 @@ export class Expedition {
 
   async depart() {
     if (this.closed || this.error || !this.state || this.state.run) return;
-    this.state = this.rules.advance(this.state, 'depart').state;
+    const { state, events } = this.rules.advance(this.state, 'depart');
+    this.state = state;
+    for (const event of events) if (event.type === 'record') this.records.push(event);
     this.idleSince = this.api.now();
     await this.save();
   }

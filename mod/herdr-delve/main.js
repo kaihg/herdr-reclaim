@@ -26,7 +26,14 @@ function recordText(game, event) {
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
   if (event.kind === 'win') return text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
   if (event.kind === 'wipe') return text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
-  return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount));
+  if (event.kind === 'search') return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount));
+  if (event.kind === 'composition') return `${text(event.area)}：${text(event.composition)}`;
+  if (event.kind === 'supply') return `${text(event.area)}・第 ${event.step} 步：使用回城卷，營地補給 ${game.content.table.scrollBeats} 拍`;
+  if (event.kind === 'flee') return `${text(event.area)}・第 ${event.step} 步：纏鬥超過上限，怪物離開，沒有收穫`;
+  if (event.kind === 'end') return event.outcome === 'clear'
+    ? `通關：打倒最終守門者，結算貨幣 ${event.settled}`
+    : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）`;
+  return text('searchResult');
 }
 
 function encounterName(game, units) {
@@ -76,9 +83,22 @@ export default class Delve extends View {
     appWindow(); // Subscribe to visibility changes; hidden ticks don't request a paint.
     const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10);
     if (g.error) return page.child(div().child(g.error));
-    if (!g.state && !checking()) return page.child(div().child('正在讀取冒險…'));
+    if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const run = g.state?.run;
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
+    const text = g.content.text;
+    const narrow = (appWindow()?.viewport_size()?.width ?? 560) < 560;
+    const route = div().flex().flex_wrap().gap(6);
+    const routeNode = (label, active) => div().px(6).py(3).rounded(4)
+      .bg(active ? t.accent : t.surface).text_color(active ? t.solid_foreground : t.foreground).child(label);
+    route.child(routeNode('營地', !run));
+    const areaCodes = Object.keys(g.content.areas);
+    for (let i = 0; i < areaCodes.length; i++) {
+      const areaCode = areaCodes[i], area = g.content.areas[areaCode];
+      route.child(routeNode(narrow ? String(i + 1) : text(areaCode), Boolean(run && i === run.areaIndex && run.step < area.steps)));
+      route.child(routeNode(narrow ? String(i + 1) : text(area.gatekeeper), Boolean(run && i === run.areaIndex && run.step === area.steps)));
+    }
+    page.child(route);
     if (!run) {
       const carried = (g.state?.carry ?? []).map(id => g.state.storage.find(ind => ind.id === id)).filter(Boolean);
       const names = carried.map(ind => g.content.text(ind.sp)).join('、');
@@ -89,11 +109,10 @@ export default class Delve extends View {
           .cursor_pointer().on_click((_e, click) => click.spawn(task => this.depart(task))).child('出發'));
       return page;
     }
-    const text = g.content.text;
     const area = g.content.areas[run.area];
     const cur = run.cur;
     const status = run.complete ? '已走完這個區域' : g.resting ? '歇息 · 停在這一步中途' : '行進中';
-    const kind = cur?.kind === 'fight' ? '遭遇' : '搜索';
+    const kind = run.supply ? '補給' : cur?.kind === 'fight' ? '遭遇' : '搜索';
     page.child(div().text_size(22).child(text(run.area)))
       .child(div().text_color(t.muted).child(`第 ${run.step} / ${area.steps} 步 · ${kind}`));
     const scene = v_flex().p(10).gap(6).rounded(4).bg(t.surface);
@@ -118,6 +137,7 @@ export default class Delve extends View {
     const records = g.records.slice(-4);
     if (!records.length) page.child(div().text_color(t.dim).child('還沒走完第一步。'));
     for (const event of records) page.child(div().child(recordText(g, event)));
+    page.child(div().child(`回城卷　${run.scrolls}${run.supply ? ` · 補給 ${run.supply} 拍` : ''}`));
     return page;
   }
 }

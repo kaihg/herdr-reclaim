@@ -46,8 +46,8 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'traits', 'xp', 'skills', 'species', 'starter']);
-  const codes = new Set(['attack', 'encounterWin', 'wipe', 'levelUp', 'searchResult']);
+  fields(table, 'table', ['startArea', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp']);
   function register(value, path) {
     code(value, path);
     if (codes.has(value)) invalid(path, `代號重複 ${value}`);
@@ -57,12 +57,11 @@ export function loadContent(table, theme) {
   const areas = Object.create(null);
   areaList.forEach((area, i) => {
     const path = `table.areas[${i}]`;
-    fields(area, path, ['code', 'steps', 'level', 'stat', 'encounters', 'species', 'size']);
+    fields(area, path, ['code', 'steps', 'level', 'stat', 'species', 'gatekeeper', 'size']);
     register(area.code, `${path}.code`);
     num(area.steps, `${path}.steps`, { positive: true, integer: true, min: 1 });
     num(area.level, `${path}.level`, { positive: true, integer: true, min: 1 });
     num(area.stat, `${path}.stat`, { positive: true });
-    num(area.encounters, `${path}.encounters`, { integer: true, min: 0, max: area.steps });
     list(area.species, `${path}.species`).forEach((sp, j) => {
       if (typeof sp !== 'string' || !sp) invalid(`${path}.species[${j}]`, '需要物種代號');
     });
@@ -75,7 +74,21 @@ export function loadContent(table, theme) {
     areas[area.code] = area;
   });
   if (typeof table.startArea !== 'string' || !areas[table.startArea]) invalid('table.startArea', '找不到區域代號');
-
+  list(table.composition, 'table.composition').forEach((mix, i) => {
+    const path = `table.composition[${i}]`;
+    fields(mix, path, ['code', 'encounters', 'searches']);
+    register(mix.code, `${path}.code`);
+    num(mix.encounters, `${path}.encounters`, { integer: true, min: 0 });
+    num(mix.searches, `${path}.searches`, { integer: true, min: 0 });
+  });
+  num(table.levelSpread, 'table.levelSpread', { integer: true, min: 0 });
+  num(table.gatekeeperLevelBonus, 'table.gatekeeperLevelBonus', { integer: true, min: 0 });
+  fields(table.gatekeeper, 'table.gatekeeper', ['hp', 'atk', 'minions']);
+  num(table.gatekeeper.hp, 'table.gatekeeper.hp', { positive: true });
+  num(table.gatekeeper.atk, 'table.gatekeeper.atk', { positive: true });
+  num(table.baseScrolls, 'table.baseScrolls', { integer: true, min: 0 });
+  num(table.deathSettlement, 'table.deathSettlement', { min: 0, max: 1 });
+  for (const k of ['scrollBeats', 'fightCap']) num(table[k], `table.${k}`, { positive: true, integer: true, min: 1 });
   list(table.actions, 'table.actions').forEach((value, i) => register(value, `table.actions[${i}]`));
 
   const comb = table.combat;
@@ -119,10 +132,11 @@ export function loadContent(table, theme) {
     for (const k of Object.keys(fx)) num(fx[k], `${path}.${k}`, { positive: true });
   }
 
-  fields(table.xp, 'table.xp', ['perLevel', 'need', 'power']);
+  fields(table.xp, 'table.xp', ['perLevel', 'need', 'power', 'gatekeeperMultiplier']);
   num(table.xp.perLevel, 'table.xp.perLevel', { min: 0 });
   num(table.xp.need, 'table.xp.need', { positive: true });
   num(table.xp.power, 'table.xp.power', { positive: true });
+  num(table.xp.gatekeeperMultiplier, 'table.xp.gatekeeperMultiplier', { positive: true });
 
   object(table.skills, 'table.skills');
   for (const [name, skill] of Object.entries(table.skills)) {
@@ -182,6 +196,25 @@ export function loadContent(table, theme) {
       if (table.species[sp].area !== i) invalid(`${path}.species[${j}]`, '物種屬於別的區域');
     }
   });
+  object(table.gatekeepers, 'table.gatekeepers');
+  for (const [name, gatekeeper] of Object.entries(table.gatekeepers)) {
+    const path = `table.gatekeepers.${name}`;
+    register(name, path);
+    fields(gatekeeper, path, ['type', 'role', 'area', 'skills']);
+    num(gatekeeper.type, `${path}.type`, { integer: true, min: 0, max: 5 });
+    if (!ROLES.includes(gatekeeper.role)) invalid(`${path}.role`, '未知定位');
+    num(gatekeeper.area, `${path}.area`, { integer: true, min: 0, max: areaList.length - 1 });
+    if (!Array.isArray(gatekeeper.skills) || gatekeeper.skills.length !== 3 || new Set(gatekeeper.skills).size !== 3) invalid(`${path}.skills`, '守門者需要三個不同技能');
+    for (const [i, skill] of gatekeeper.skills.entries()) {
+      if (!Object.hasOwn(table.skills, skill)) invalid(`${path}.skills[${i}]`, '找不到技能代號');
+    }
+  }
+  if (Object.keys(table.gatekeepers).length !== areaList.length) invalid('table.gatekeepers', '每個區域需要一位守門者');
+  for (let i = 0; i < areaList.length; i++) {
+    const [gkCode, gatekeeper] = Object.entries(table.gatekeepers).find(([, entry]) => entry.area === i) ?? [];
+    if (!gatekeeper) invalid(`table.gatekeepers[${i}]`, '找不到對應區域守門者');
+    if (areaList[i].gatekeeper !== gkCode) invalid(`table.areas[${i}].gatekeeper`, '區域與守門者代號不符');
+  }
 
   fields(table.starter, 'table.starter', ['species', 'trait']);
   if (!Object.hasOwn(table.species, table.starter.species)) invalid('table.starter.species', '找不到物種代號');

@@ -1,15 +1,30 @@
 {
   "startArea": "z1a1",
-  "areas": [{
-    "code": "z1a1",
-    "steps": 15,
-    "level": 1,
-    "stat": 1.0,
-    "encounters": 8,
-    "species": ["z1s01", "z1s02", "z1s03"],
-    "size": [[1, 65], [2, 30], [3, 5]]
-  }],
+  "composition": [
+    { "code": "fight", "encounters": 10, "searches": 4 },
+    { "code": "even", "encounters": 7, "searches": 7 },
+    { "code": "loot", "encounters": 4, "searches": 10 }
+  ],
+  "levelSpread": 2,
+  "gatekeeperLevelBonus": 3,
+  "gatekeeper": { "hp": 3.5, "atk": 1.5, "minions": 2 },
+  "baseScrolls": 1,
+  "scrollBeats": 6,
+  "fightCap": 150,
+  "deathSettlement": 0.7,
+  "areas": [
+    { "code": "z1a1", "steps": 15, "level": 1, "stat": 1.0, "species": ["z1s01", "z1s02", "z1s03"], "gatekeeper": "z1g1", "size": [[1, 65], [2, 30], [3, 5]] },
+    { "code": "z1a2", "steps": 15, "level": 4, "stat": 1.04, "species": ["z1s04", "z1s05", "z1s06"], "gatekeeper": "z1g2", "size": [[1, 45], [2, 40], [3, 15]] },
+    { "code": "z1a3", "steps": 15, "level": 7, "stat": 1.08, "species": ["z1s07", "z1s08", "z1s09"], "gatekeeper": "z1g3", "size": [[1, 40], [2, 40], [3, 20]] },
+    { "code": "z1a4", "steps": 15, "level": 10, "stat": 1.12, "species": ["z1s10", "z1s11", "z1s12"], "gatekeeper": "z1g4", "size": [[1, 35], [2, 40], [3, 25]] }
+  ],
   "actions": ["survey", "sift", "uncover", "gather"],
+  "gatekeepers": {
+    "z1g1": { "type": 0, "role": "atk", "area": 0, "skills": ["heavy", "combo", "dot"] },
+    "z1g2": { "type": 2, "role": "grd", "area": 1, "skills": ["stance", "counter", "sweep"] },
+    "z1g3": { "type": 0, "role": "atk", "area": 2, "skills": ["combo", "counter", "haste"] },
+    "z1g4": { "type": 0, "role": "atk", "area": 3, "skills": ["heavy", "sweep", "weaken"] }
+  },
   "search": { "actions": ["survey", "sift", "uncover", "gather"], "base": 8, "minFactor": 0.6, "maxFactor": 1.4 },
   "combat": {
     "teamSize": 3,
@@ -36,7 +51,7 @@
     "strong": { "atk": 1.12 },
     "quick": { "spd": 1.1 }
   },
-  "xp": { "perLevel": 11, "need": 25, "power": 1.6 },
+  "xp": { "perLevel": 11, "need": 25, "power": 1.6, "gatekeeperMultiplier": 5 },
   "skills": {
     "heavy": { "role": "atk", "kind": "hit", "power": 1.7, "cd": 2, "w": 6 },
     "combo": { "role": "atk", "kind": "multi", "power": 0.75, "hits": 2, "cd": 1, "w": 5 },
@@ -54,7 +69,16 @@
   "species": {
     "z1s01": { "type": 0, "role": "atk", "rarity": "common", "area": 0, "skills": ["combo", "heavy", "haste"] },
     "z1s02": { "type": 2, "role": "grd", "rarity": "common", "area": 0, "skills": ["taunt", "stance", "heavy"] },
-    "z1s03": { "type": 4, "role": "sup", "rarity": "uncommon", "area": 0, "skills": ["weaken", "haste", "combo"] }
+    "z1s03": { "type": 4, "role": "sup", "rarity": "uncommon", "area": 0, "skills": ["weaken", "haste", "combo"] },
+    "z1s04": { "type": 2, "role": "atk", "rarity": "common", "area": 1, "skills": ["sweep", "heavy", "stance"] },
+    "z1s05": { "type": 0, "role": "sup", "rarity": "common", "area": 1, "skills": ["heal", "mend", "dot"] },
+    "z1s06": { "type": 4, "role": "grd", "rarity": "uncommon", "area": 1, "skills": ["taunt", "counter", "sweep"] },
+    "z1s07": { "type": 4, "role": "atk", "rarity": "common", "area": 2, "skills": ["dot", "sweep", "weaken"] },
+    "z1s08": { "type": 0, "role": "grd", "rarity": "common", "area": 2, "skills": ["stance", "counter", "dot"] },
+    "z1s09": { "type": 2, "role": "sup", "rarity": "rare", "area": 2, "skills": ["mend", "weaken", "haste"] },
+    "z1s10": { "type": 2, "role": "grd", "rarity": "common", "area": 3, "skills": ["cover", "stance", "heavy"] },
+    "z1s11": { "type": 4, "role": "sup", "rarity": "common", "area": 3, "skills": ["weaken", "heal", "dot"] },
+    "z1s12": { "type": 0, "role": "atk", "rarity": "rare", "area": 3, "skills": ["heavy", "sweep", "counter"] }
   },
   "starter": { "species": "z1s01", "trait": "strong" }
 }
