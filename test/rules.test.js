@@ -65,9 +65,12 @@ function battle({ skills, role = 'atk', enemies = 1, guardDraw = 0.65, specs, pa
     t.species.z1s03.role = 'grd';
     t.species.z1s03.skills = ['stance', 'cover', 'counter'];
     t.areas[0] = { code: 'z1a1', steps: 2, level: 1, stat: 1, species: ['z1s02'], gatekeeper: 'z1g1', size: [[enemies, 1]] };
+    t.capture.shinyDenominator = Number.MAX_SAFE_INTEGER;
+    t.capture.traitTierChance.normal = [1, 0, 0];
     if (patch) patch(t);
   });
   const started = start(content, specs ? { specs } : undefined);
+  started.state.dex = Object.fromEntries(Object.keys(content.table.species).map(sp => [sp, { caught: true, shinySeen: false }]));
   if (after) after(started.state);
   return started;
 }
@@ -434,4 +437,99 @@ test('預約撤退可在守門者步前取消；未取消則在出現前只全�
   expect(ended.events.filter(event => event.kind === 'end')).toHaveLength(1);
   expect(ended.events.find(event => event.kind === 'end').outcome).toBe('retreat');
   expect(rules.advance(ended.state, 'cancelRetreat').state).toBe(ended.state);
+});
+test('帶出的夥伴出發時預設鎖定，局中鎖定可切換', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  expect(state.run.team[0].locked).toBe(true);
+  const unlocked = rules.advance(state, 'lock:1');
+  expect(unlocked.state.run.team[0].locked).toBe(false);
+  const locked = rules.advance(unlocked.state, 'lock:1');
+  expect(locked.state.run.team[0].locked).toBe(true);
+});
+test('非守門者捕捉依剩餘血量入隊，局末撤退時入庫', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  state.run.team[0].locked = false;
+  state.captureRng = 0;
+  state.run.cur = { kind: 'fight', t: 0, units: [
+    { side: 'ally', sp: 'z1s01', level: 1, trait: null, skills: [], member: 0, alive: true, hp: 45, maxHp: 45, next: 1000 },
+    { side: 'enemy', sp: 'z1s02', level: 1, trait: null, skills: [], member: null, alive: true, hp: 0.01, maxHp: 1, next: 0, traitTier: 1, shiny: false, gatekeeper: false },
+  ], haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
+  const caught = rules.advance(state, 'beat');
+  expect(caught.events.map(event => event.code)).toContain('captureSuccess');
+  expect(caught.state.run.team).toHaveLength(2);
+  expect(caught.state.run.team[1].hp / caught.state.run.team[1].maxHp).toBeGreaterThanOrEqual(shipped.table.capture.healthFloor);
+  expect(caught.state.run.caught).toHaveLength(1);
+  const ended = rules.advance(caught.state, 'retreat');
+  expect(ended.state.storage.some(ind => ind.sp === 'z1s02')).toBe(true);
+  expect(ended.events.find(event => event.kind === 'end').catches).toBe(1);
+});
+test('失敗嘗試只顯示即時動作，不入紀錄、不消耗捕捉名額', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  state.run.team[0].locked = false;
+  state.captureRng = 0;
+  state.run.cur = { kind: 'fight', t: 0, units: [
+    { side: 'ally', sp: 'z1s01', level: 1, trait: null, skills: [], member: 0, alive: true, hp: 45, maxHp: 45, next: 1000 },
+    { side: 'enemy', sp: 'z1s02', level: 1, trait: null, skills: [], member: null, alive: true, hp: 1, maxHp: 1, next: 0, traitTier: 1, shiny: false, gatekeeper: false },
+  ], haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
+  const result = rules.advance(state, 'beat');
+  expect(result.events.some(event => event.code === 'captureAttempt')).toBe(true);
+  expect(result.events.some(event => event.code === 'captureSuccess')).toBe(false);
+  expect(result.events.some(event => event.type === 'record')).toBe(false);
+  expect(result.state.run.caught).toHaveLength(0);
+  expect(result.state.run.cur.caught).toBe(false);
+});
+
+test('倉庫滿時局末不覆寫既有個體並記錄未入庫數', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  const original = state.storage[0];
+  while (state.storage.length < shipped.table.capture.maxStorage) {
+    state.storage.push({ ...original, id: state.storage.length + 1 });
+  }
+  const existing = JSON.stringify(state.storage);
+  state.run.caught = [
+    { id: state.nextId++, sp: 'z1s02', trait: 'strong', skills: ['heavy'] },
+    { id: state.nextId++, sp: 'z1s03', trait: 'tough', skills: ['heal'] },
+  ];
+  const ended = rules.advance(state, 'retreat');
+  expect(ended.state.storage).toHaveLength(shipped.table.capture.maxStorage);
+  expect(JSON.stringify(ended.state.storage)).toBe(existing);
+  expect(ended.events.find(event => event.kind === 'storageFull')).toMatchObject({ count: 2 });
+});
+test('全隊鎖定時仍捕捉並延至局末入庫', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01', 'z1s01', 'z1s01'] });
+  state.captureRng = 0;
+  state.run.cur = { kind: 'fight', t: 0, units: [
+    ...state.run.team.map((member, i) => ({ side: 'ally', sp: member.sp, level: 1, trait: member.trait, skills: [], member: i, alive: i > 0, hp: i > 0 ? 45 : 0, maxHp: 45, next: 1000 })),
+    { side: 'enemy', sp: 'z1s02', level: 1, trait: null, skills: [], member: null, alive: true, hp: 0.01, maxHp: 1, next: 0, traitTier: 1, shiny: false, gatekeeper: false },
+  ], haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
+  const caught = rules.advance(state, 'beat');
+  expect(caught.state.run.caught).toHaveLength(1);
+  expect(caught.state.run.team).toHaveLength(3);
+  expect(caught.state.run.cur.captures[0].joined).toBe(false);
+  const ended = rules.advance(caught.state, 'retreat');
+  expect(ended.state.storage.some(ind => ind.sp === 'z1s02')).toBe(true);
+});
+
+test.each(['death', 'clear'])('死亡與通關也會把本局捕獲入庫：%s', outcome => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  state.run.caught = [{ id: state.nextId++, sp: 'z1s02', trait: 'strong', shiny: false, skills: ['heavy'] }];
+  if (outcome === 'death') {
+    state.run.scrolls = 0;
+    state.run.cur = { kind: 'fight', t: 0, units: [
+      { side: 'ally', sp: 'z1s01', member: 0, alive: false, hp: 0, maxHp: 45, next: Infinity },
+      { side: 'enemy', sp: 'z1s02', alive: false, hp: 0, maxHp: 1, next: Infinity },
+    ], haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
+  } else {
+    state.run.area = 'z1a4';
+    state.run.areaIndex = 3;
+    state.run.step = 15;
+    state.run.cur = { kind: 'fight', t: 0, gatekeeper: 'z1g4', units: [
+      { side: 'ally', sp: 'z1s01', member: 0, alive: true, hp: 45, maxHp: 45, next: Number.MAX_SAFE_INTEGER, skills: [], cd: {}, spd: 100, atk: 10, role: 'atk', type: 0 },
+      { side: 'enemy', sp: 'z1g4', alive: false, hp: 0, maxHp: 1, next: Number.MAX_SAFE_INTEGER },
+    ], haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
+  }
+  const ended = rules.advance(state, 'beat');
+  expect(ended.events.find(event => event.kind === 'end').outcome).toBe(outcome);
+  expect(ended.events.find(event => event.kind === 'end').catches).toBe(1);
+  expect(ended.state.storage.some(ind => ind.sp === 'z1s02')).toBe(true);
 });

@@ -9,9 +9,12 @@ export function newState(seed, table) {
     currency: 0,
     rules: 2,
     rng: seed >>> 0,
+    captureRng: ((seed >>> 0) ^ 0x9E3779B9) >>> 0,
     nextId: 2,
-    storage: [{ id: 1, sp, trait: table.starter.trait, skills: table.species[sp].skills.slice(0, 2) }],
+    storage: [{ id: 1, sp, trait: table.starter.trait, shiny: false, skills: table.species[sp].skills.slice(0, 2) }],
     carry: [1],
+    dex: {},
+    talents: { catch: 0 },
     run: null,
   };
 }
@@ -36,6 +39,13 @@ export function createRules({ table, areas }) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
+  function randCapture(state) {
+    if (!Number.isInteger(state.captureRng)) state.captureRng = ((state.rng >>> 0) ^ 0x9E3779B9) >>> 0;
+    let t = (state.captureRng = (state.captureRng + 0x6D2B79F5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
 
   function pick(state, pairs) {
     let total = 0;
@@ -45,9 +55,9 @@ export function createRules({ table, areas }) {
     return pairs[pairs.length - 1][0];
   }
 
-  function shuffle(state, values) {
+  function shuffle(state, values, random = rand) {
     for (let i = values.length - 1; i > 0; i--) {
-      const j = Math.floor(rand(state) * (i + 1));
+      const j = Math.floor(random(state) * (i + 1));
       const t = values[i];
       values[i] = values[j];
       values[j] = t;
@@ -87,25 +97,38 @@ export function createRules({ table, areas }) {
     if (!carried.length) carried = state.storage.slice(0, table.combat.teamSize);
     const team = carried.map(ind => {
       const st = stats(1, ind.sp, ind.trait);
-      return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true };
+      return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
     const { area, plan, mix } = mixArea(state, 0);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
     return { area: area.code, areaIndex: 0, step: 1, action: 0, gains: 0, complete: false, level: 1,
-      xp: 0, team, plan, cur: null, scrolls: table.baseScrolls, supply: 0 };
+      xp: 0, team, plan, cur: null, scrolls: table.baseScrolls, supply: 0, caught: [], difficulty: state.difficulty || 'normal' };
   }
 
-  function makeUnit(side, sp, level, trait, hp, skills, member, gatekeeper = false) {
+  function makeUnit(state, side, sp, level, trait, hp, skills, member, gatekeeper = false, difficulty = 'normal') {
     const st = stats(level, sp, trait, gatekeeper);
     const species = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
-    return {
+    const unit = {
       side, sp, level, trait, skills: skills.slice(), member,
       role: species.role, type: species.type,
       hp, maxHp: st.hp, atk: st.atk, spd: st.spd, alive: hp > 0,
       next: 100 / st.spd, cd: {}, taken: 1, skill: 1, cdMinus: 0, lowAtk: 1, regen: 0,
       taunt: 0, stance: 0, stanceMult: 1, counter: 0, counterRatio: 0,
       cover: 0, coverBy: null, coverUntil: 0, weak: 0, dot: 0, dotLeft: 0, dotCode: '',
+      gatekeeper,
     };
+    if (side === 'enemy' && !gatekeeper) {
+      const chances = (table.capture.traitTierChance[difficulty] || table.capture.traitTierChance.normal).slice();
+      const affixLevel = Number(difficulty.match(/^affix(\d+)$/)?.[1] || 0);
+      const bonus = Math.min(chances[0], affixLevel * table.capture.traitTierChance.affixBonus);
+      chances[0] -= bonus;
+      chances[2] += bonus;
+      const roll = randCapture(state);
+      unit.traitTier = roll < chances[0] ? 1 : roll < chances[0] + chances[1] ? 2 : 3;
+      unit.shiny = randCapture(state) < table.capture.shinyNumerator / table.capture.shinyDenominator;
+      unit.difficulty = difficulty;
+    }
+    return unit;
   }
 
   function enterStep(state) {
@@ -114,29 +137,29 @@ export function createRules({ table, areas }) {
     if (run.step === area.steps) {
       const sp = area.gatekeeper, boss = table.gatekeepers[sp];
       const level = area.level + table.gatekeeperLevelBonus;
-      const units = run.team.map((member, i) => makeUnit('ally', member.sp, run.level, member.trait,
+      const units = run.team.map((member, i) => makeUnit(state, 'ally', member.sp, run.level, member.trait,
         member.alive ? member.hp : 0, member.skills, i));
       const st = stats(level, sp, null, true);
-      units.push(makeUnit('enemy', sp, level, null, st.hp, boss.skills, null, true));
+      units.push(makeUnit(state, 'enemy', sp, level, null, st.hp, boss.skills, null, true));
       const minionLevel = area.level + table.levelSpread;
       const pool = area.species.map(code => [code, table.rarity[table.species[code].rarity].weight]);
       for (let i = 0; i < table.gatekeeper.minions; i++) {
         const minion = pick(state, pool), minionStats = stats(minionLevel, minion, null);
-        units.push(makeUnit('enemy', minion, minionLevel, null, minionStats.hp, table.species[minion].skills.slice(0, 2), null));
+        units.push(makeUnit(state, 'enemy', minion, minionLevel, null, minionStats.hp, table.species[minion].skills.slice(0, 2), null, false, run.difficulty || 'normal'));
       }
-      return { kind: 'fight', t: 0, gatekeeper: sp, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1 };
+      return { kind: 'fight', t: 0, gatekeeper: sp, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
     }
     if (run.plan[run.step - 1] === 'search') return { kind: 'search', done: 0 };
-    const units = run.team.map((member, i) => makeUnit('ally', member.sp, run.level, member.trait,
+    const units = run.team.map((member, i) => makeUnit(state, 'ally', member.sp, run.level, member.trait,
       member.alive ? member.hp : 0, member.skills, i));
     const size = pick(state, area.size);
     const pool = area.species.map(sp => [sp, table.rarity[table.species[sp].rarity].weight]);
     const level = area.level + Math.min(table.levelSpread, Math.floor((run.step - 1) / (area.steps - 1) * (table.levelSpread + 1)));
     for (let i = 0; i < size; i++) {
       const sp = pick(state, pool), st = stats(level, sp, null);
-      units.push(makeUnit('enemy', sp, level, null, st.hp, table.species[sp].skills.slice(0, 2), null));
+      units.push(makeUnit(state, 'enemy', sp, level, null, st.hp, table.species[sp].skills.slice(0, 2), null, false, run.difficulty || 'normal'));
     }
-    return { kind: 'fight', t: 0, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1 };
+    return { kind: 'fight', t: 0, units, haste: { ally: 0, enemy: 0 }, hasteMult: 1, weakMult: 1, caught: false, captures: [] };
   }
 
 
@@ -189,8 +212,12 @@ export function createRules({ table, areas }) {
   function finishRun(state, events, outcome) {
     const run = state.run;
     const settled = outcome === 'death' ? Math.floor(run.gains * table.deathSettlement) : run.gains;
+    const catches = settleCaptures(state, run);
     state.currency = (state.currency || 0) + settled;
-    events.push({ type: 'record', kind: 'end', outcome, area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 });
+    const record = { type: 'record', kind: 'end', outcome, area: run.area, step: run.step, settled, rate: outcome === 'death' ? table.deathSettlement : 1 };
+    if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
+    events.push(record);
+    if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
     state.run = startRun(state, events);
   }
 
@@ -373,12 +400,118 @@ export function createRules({ table, areas }) {
     }
     hit(state, events, fight, unit, pickTarget(state, fight, unit), 1, false, 'attack');
   }
+  function speciesScore(sp, trait = null, skills = table.species[sp].skills) {
+    const species = table.species[sp];
+    const st = stats(1, sp, trait);
+    return st.hp + st.atk + st.spd + skills.reduce((sum, skill) => sum + table.skills[skill].w, 0);
+  }
+
+  function captureTarget(state, fight) {
+    if (fight.caught) return null;
+    const run = state.run;
+    const canTake = run.team.length < table.combat.teamSize || run.team.some(member => !member.alive);
+    const weakestByRole = new Map();
+    for (const member of run.team) {
+      const role = table.species[member.sp].role;
+      const score = speciesScore(member.sp, member.trait, member.skills);
+      if (!weakestByRole.has(role) || weakestByRole.get(role).score > score) weakestByRole.set(role, { score });
+    }
+    const eligible = fight.units.filter(unit => {
+      if (unit.side !== 'enemy' || !unit.alive || unit.gatekeeper || unit.captureAttempted) return false;
+      const species = table.species[unit.sp];
+      const dex = state.dex?.[unit.sp];
+      const known = dex?.caught;
+      const stronger = (weakestByRole.get(species.role)?.score ?? Infinity) < speciesScore(unit.sp);
+      return canTake || !known || unit.traitTier > 1 || unit.shiny || stronger;
+    });
+    return eligible.sort((a, b) => a.hp - b.hp)[0] || null;
+  }
+
+  function captureUnit(state, fight, target, events) {
+    const run = state.run;
+    const traitTier = target.traitTier || 1;
+    const shiny = target.shiny === true;
+    target.captureAttempted = true;
+    const rarity = table.rarity[table.species[target.sp].rarity];
+    const lost = 1 - target.hp / target.maxHp;
+    const talent = Math.min(table.capture.talentBonus.length, Math.max(0, state.talents?.catch || 0));
+    const bonus = table.capture.talentBonus.slice(0, talent).reduce((sum, value) => sum + value, 0);
+    const chance = Math.min(table.capture.maxChance, rarity.capture * (table.capture.baseHealthFactor + table.capture.lostHealthFactor * lost) * (1 + bonus));
+    events.push({ type: 'action', code: 'captureAttempt', target: target.sp });
+    if (randCapture(state) >= chance) return false;
+
+    const species = table.species[target.sp];
+    const candidates = shuffle(state, species.skills.slice(), randCapture);
+    const skills = candidates.slice(0, randCapture(state) < table.capture.oneSkillChance ? 1 : 2);
+    const traits = Object.keys(table.traits);
+    const trait = traits[Math.floor(randCapture(state) * traits.length)];
+    const individual = {
+      id: state.nextId++, sp: target.sp, trait, traitTier, shiny,
+      skills, affix: null, keep: false,
+    };
+    const memberStats = stats(run.level, target.sp, trait);
+    const healthRatio = Math.max(table.capture.healthFloor, target.hp / target.maxHp);
+    const captured = { ...individual, hp: memberStats.hp * healthRatio, maxHp: memberStats.hp, alive: true, locked: false };
+    if (!Array.isArray(run.caught)) run.caught = [];
+    if (!Array.isArray(fight.captures)) fight.captures = [];
+    run.caught.push(individual);
+    if (!state.dex) state.dex = {};
+    const dex = state.dex[target.sp] || (state.dex[target.sp] = { caught: false, shinySeen: false });
+    const isNew = !dex.caught;
+    dex.caught = true;
+    dex.shinySeen = dex.shinySeen || shiny;
+
+    let memberIndex = -1;
+    if (run.team.length < table.combat.teamSize) {
+      memberIndex = run.team.length;
+      run.team.push(captured);
+    } else {
+      memberIndex = run.team.findIndex(member => !member.alive && !member.locked);
+      if (memberIndex < 0) {
+        let weakest = Infinity;
+        for (let i = 0; i < run.team.length; i++) {
+          const member = run.team[i];
+          if (member.locked || table.species[member.sp].role !== species.role) continue;
+          const score = speciesScore(member.sp, member.trait, member.skills);
+          if (score < weakest) { weakest = score; memberIndex = i; }
+        }
+      }
+      if (memberIndex >= 0) run.team[memberIndex] = captured;
+    }
+
+    const joined = memberIndex >= 0;
+    if (joined) {
+      for (const unit of fight.units) {
+        if (unit.side === 'ally' && unit.member === memberIndex) { unit.alive = false; unit.hp = 0; }
+      }
+      fight.units.push(makeUnit(state, 'ally', captured.sp, run.level, captured.trait, captured.hp, captured.skills, memberIndex));
+    }
+    fight.caught = true;
+    fight.captures.push({ sp: target.sp, trait: individual.trait, traitTier, shiny, isNew, joined,
+      allLocked: run.team.every(member => member.locked) });
+    events.push({ type: 'action', code: 'captureSuccess', target: target.sp, trait: individual.trait, traitTier, shiny });
+    return true;
+  }
+
+  function settleCaptures(state, run) {
+    const captured = Array.isArray(run.caught) ? run.caught : [];
+    const room = Math.max(0, table.capture.maxStorage - state.storage.length);
+    const stored = Math.min(room, captured.length);
+    state.storage.push(...captured.slice(0, stored));
+    return { stored, missed: captured.length - stored };
+  }
+
 
   function fightBeat(state, events) {
     const run = state.run, fight = run.cur;
     let actor = null, best = Infinity;
     for (const unit of fight.units) if (unit.alive && unit.next < best) { best = unit.next; actor = unit; }
-    if (actor) act(state, events, fight, actor);
+    let attempted = false;
+    if (actor?.side === 'enemy') {
+      const target = captureTarget(state, fight);
+      if (target) { captureUnit(state, fight, target, events); attempted = true; }
+    }
+    if (actor && !attempted) act(state, events, fight, actor);
     fight.t++;
     const allies = fight.units.some(u => u.side === 'ally' && u.alive);
     const enemies = fight.units.some(u => u.side === 'enemy' && u.alive);
@@ -388,7 +521,7 @@ export function createRules({ table, areas }) {
       if (fight.gatekeeper) wipe(state, events);
       else {
         writeBack(run, fight);
-        events.push({ type: 'record', kind: 'flee', step: run.step, area: run.area, actions: fight.t });
+        events.push({ type: 'record', kind: 'flee', step: run.step, area: run.area, actions: fight.t, captures: fight.captures });
         endStep(state, events);
       }
     }
@@ -418,7 +551,7 @@ export function createRules({ table, areas }) {
     const run = state.run, fight = run.cur;
     writeBack(run, fight);
     events.push({ type: 'record', kind: 'win', step: run.step, area: run.area, actions: fight.t,
-      foes: counts(fight.units.filter(u => u.side === 'enemy')) });
+      foes: counts(fight.units.filter(u => u.side === 'enemy')), captures: fight.captures });
     endStep(state, events);
   }
 
@@ -426,7 +559,7 @@ export function createRules({ table, areas }) {
     const run = state.run, fight = run.cur;
     writeBack(run, fight);
     events.push({ type: 'record', kind: 'wipe', step: run.step, area: run.area, actions: fight.t,
-      foes: counts(fight.units.filter(u => u.side === 'enemy')) });
+      foes: counts(fight.units.filter(u => u.side === 'enemy')), captures: fight.captures });
     if (run.scrolls <= 0) {
       finishRun(state, events, 'death');
       return;
@@ -462,6 +595,14 @@ export function createRules({ table, areas }) {
       return { state: next, events };
     }
     if (!state.run || state.run.complete) return { state, events: [] };
+    const lock = typeof input === 'string' && /^lock:\d+$/.test(input) ? Number(input.slice(5)) : null;
+    if (lock !== null) {
+      if (!state.run.team.some(member => member.id === lock)) return { state, events: [] };
+      const next = clone(state);
+      const member = next.run.team.find(unit => unit.id === lock);
+      member.locked = !member.locked;
+      return { state: next, events: [{ type: 'action', code: member.locked ? 'lock' : 'unlock', target: member.sp }] };
+    }
     if (input === 'reserveRetreat' || input === 'cancelRetreat') {
       if (input === 'reserveRetreat' && state.run.pendingRetreat) return { state, events: [] };
       if (input === 'cancelRetreat' && !state.run.pendingRetreat) return { state, events: [] };
@@ -475,9 +616,14 @@ export function createRules({ table, areas }) {
     if (input === 'retreat' || (input === 'beat' && next.run.pendingRetreat &&
         next.run.step === areaOf(next.run.area).steps)) {
       const run = next.run;
+      const catches = settleCaptures(next, run);
       next.currency = (next.currency || 0) + run.gains;
-      events.push({ type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,
-        settled: run.gains, rate: 1 });
+      const record = { type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,
+        settled: run.gains, rate: 1 };
+      if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
+      if (run.cur?.captures?.length) record.captures = run.cur.captures;
+      events.push(record);
+      if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
       next.run = null;
     } else beat(next, events);
     return { state: next, events };

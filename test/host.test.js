@@ -398,3 +398,14 @@ test('不同 copy 的介入進入共享佇列，只有推進器在下一拍套�
   await follower.tick();
   expect(follower.state.run).toBeNull();
 });
+test('鎖定操作經共享介入佇列套用並存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  expect(h.state.run.team[0].locked).toBe(true);
+  expect(h.intervene('lock:1')).toBe(true);
+  expect(h.pendingIntervention).toBe('lock:1');
+  await s.tick();
+  expect(h.state.run.team[0].locked).toBe(false);
+  expect(h.pendingIntervention).toBeNull();
+  expect(JSON.parse(s.files.get(save)).state.run.team[0].locked).toBe(false);
+});

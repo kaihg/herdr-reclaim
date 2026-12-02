@@ -46,8 +46,9 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
-  const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp']);
+  fields(table, 'table', ['startArea', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess']);
+  codes.add('storageFull');
   function register(value, path) {
     code(value, path);
     if (codes.has(value)) invalid(path, `代號重複 ${value}`);
@@ -119,10 +120,31 @@ export function loadContent(table, theme) {
   const rarities = ['common', 'uncommon', 'rare'];
   fields(table.rarity, 'table.rarity', rarities);
   for (const rarity of rarities) {
-    fields(table.rarity[rarity], `table.rarity.${rarity}`, ['weight', 'stat']);
+    fields(table.rarity[rarity], `table.rarity.${rarity}`, ['weight', 'stat', 'capture']);
     num(table.rarity[rarity].weight, `table.rarity.${rarity}.weight`, { positive: true });
     num(table.rarity[rarity].stat, `table.rarity.${rarity}.stat`, { positive: true });
+    num(table.rarity[rarity].capture, `table.rarity.${rarity}.capture`, { min: 0, max: 1 });
   }
+  fields(table.capture, 'table.capture', ['maxStorage', 'shinyNumerator', 'shinyDenominator', 'baseHealthFactor', 'lostHealthFactor', 'maxChance', 'oneSkillChance', 'traitTierChance', 'talentBonus', 'healthFloor']);
+  num(table.capture.maxStorage, 'table.capture.maxStorage', { positive: true, integer: true, min: 1 });
+  num(table.capture.shinyNumerator, 'table.capture.shinyNumerator', { positive: true, integer: true, min: 1 });
+  num(table.capture.shinyDenominator, 'table.capture.shinyDenominator', { positive: true, integer: true, min: 1 });
+  num(table.capture.baseHealthFactor, 'table.capture.baseHealthFactor', { min: 0, max: 1 });
+  num(table.capture.lostHealthFactor, 'table.capture.lostHealthFactor', { min: 0, max: 1 });
+  num(table.capture.maxChance, 'table.capture.maxChance', { min: 0, max: 1 });
+  num(table.capture.oneSkillChance, 'table.capture.oneSkillChance', { min: 0, max: 1 });
+  fields(table.capture.traitTierChance, 'table.capture.traitTierChance', ['normal', 'nightmare', 'hell', 'affixBonus']);
+  for (const difficulty of ['normal', 'nightmare', 'hell']) {
+    const chances = table.capture.traitTierChance[difficulty];
+    if (!Array.isArray(chances) || chances.length !== 3) invalid(`table.capture.traitTierChance.${difficulty}`, '需要三階機率');
+    let total = 0;
+    for (const [i, chance] of chances.entries()) total += num(chance, `table.capture.traitTierChance.${difficulty}[${i}]`, { min: 0, max: 1 });
+    if (total !== 1) invalid(`table.capture.traitTierChance.${difficulty}`, '機率總和必須為 1');
+  }
+  num(table.capture.traitTierChance.affixBonus, 'table.capture.traitTierChance.affixBonus', { min: 0, max: 1 });
+  if (!Array.isArray(table.capture.talentBonus) || !table.capture.talentBonus.length) invalid('table.capture.talentBonus', '需要天賦加成清單');
+  for (const [i, bonus] of table.capture.talentBonus.entries()) num(bonus, `table.capture.talentBonus[${i}]`, { min: 0, max: 1 });
+  num(table.capture.healthFloor, 'table.capture.healthFloor', { min: 0, max: 1 });
 
   object(table.traits, 'table.traits');
   for (const [name, fx] of Object.entries(table.traits)) {

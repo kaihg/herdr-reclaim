@@ -34,5 +34,10 @@
   "encounterWin": "{area}・{foes}：打贏",
   "wipe": "{area}・{foes}：全隊倒下",
   "levelUp": "隊伍升到 {level} 級",
-  "supply": "主角在營地接受補給。"
+  "supply": "主角在營地接受補給。",
+  "lock": "🔒 鎖定了 {target}",
+  "unlock": "解除了 {target} 的鎖定",
+  "captureAttempt": "主角嘗試捕捉 {target}",
+  "captureSuccess": "捕捉成功：{target}（特質階級 {traitTier}）{shiny}",
+  "storageFull": "倉庫已滿，{count} 隻沒有入庫"
 }

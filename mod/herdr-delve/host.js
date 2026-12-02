@@ -279,9 +279,10 @@ export class Expedition {
 
   intervene(input) {
     const state = this.runtime.state || this.state;
+    const lock = typeof input === 'string' && /^lock:\d+$/.test(input);
     if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
-    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input)) return false;
-    if (input === 'depart' ? state.run !== null : state.run === null) return false;
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock) return false;
+    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5))) : state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
     this.runtime.queue.push(input);

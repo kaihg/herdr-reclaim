@@ -8,6 +8,7 @@ function hp(unit) {
 }
 
 function interventionText(input) {
+  if (/^lock:\d+$/.test(input)) return '切換夥伴鎖定';
   return ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
 }
 
@@ -22,6 +23,9 @@ function actionText(game) {
   if (action.target) fill('target', text(action.target));
   if (action.value != null) fill('value', Math.max(0, Math.round(action.value)));
   if (action.level != null) fill('level', action.level);
+  if (action.traitTier != null) fill('traitTier', action.traitTier);
+  if (action.trait) fill('trait', text(action.trait));
+  if (action.shiny != null) fill('shiny', action.shiny ? '✨' : '');
   return line;
 }
 
@@ -29,16 +33,19 @@ function recordText(game, event) {
   const text = game.content.text;
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
   if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
-  if (event.kind === 'end' && event.outcome === 'retreat') return `撤退：本局全額結算貨幣 ${event.settled}`;
-  if (event.kind === 'win') return text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
-  if (event.kind === 'wipe') return text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes));
+  if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
+  const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
+  const withCaptures = line => captures ? `${line}；${captures}` : line;
+  if (event.kind === 'end' && event.outcome === 'retreat') return withCaptures(`撤退：本局全額結算貨幣 ${event.settled}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`);
+  if (event.kind === 'win') return withCaptures(text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
+  if (event.kind === 'wipe') return withCaptures(text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
   if (event.kind === 'search') return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount));
   if (event.kind === 'composition') return `${text(event.area)}：${text(event.composition)}`;
   if (event.kind === 'supply') return `${text(event.area)}・第 ${event.step} 步：使用回城卷，營地補給 ${game.content.table.scrollBeats} 拍`;
-  if (event.kind === 'flee') return `${text(event.area)}・第 ${event.step} 步：纏鬥超過上限，怪物離開，沒有收穫`;
+  if (event.kind === 'flee') return withCaptures(`${text(event.area)}・第 ${event.step} 步：纏鬥超過上限，怪物離開，沒有收穫`);
   if (event.kind === 'end') return event.outcome === 'clear'
-    ? `通關：打倒最終守門者，結算貨幣 ${event.settled}`
-    : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）`;
+    ? `通關：打倒最終守門者，結算貨幣 ${event.settled}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`
+    : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
   return text('searchResult');
 }
 
@@ -142,14 +149,25 @@ export default class Delve extends View {
       const side = (label, units) => {
         const column = v_flex().gap(3);
         column.child(div().text_color(t.muted).child(label));
-        for (const unit of units) column.child(div().child(`${text(unit.sp)}　${hp(unit)}`));
+        for (const unit of units) {
+          const member = unit.side === 'ally' ? run.team[unit.member] : null;
+          const markers = unit.side === 'enemy' && !unit.gatekeeper
+            ? `　特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : '';
+          const row = div().child(`${member?.locked ? '🔒 ' : ''}${text(unit.sp)}${markers}　${hp(unit)}`);
+          if (member) row.child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定'));
+          column.child(row);
+        }
         return column;
       };
       const sides = narrow ? v_flex().gap(6) : h_flex().gap(12);
       scene.child(sides.child(side('敵方', enemies)).child(side('我方', allies)));
     } else {
       scene.child(div().text_color(t.muted).child('我方'));
-      for (const member of run.team) scene.child(div().child(`${text(member.sp)}　${Math.max(0, Math.round(member.hp))} / ${Math.round(member.maxHp)}${member.alive ? '' : '（倒下）'}`));
+      for (const member of run.team) {
+        const row = div().child(`${member.locked ? '🔒 ' : ''}${text(member.sp)}　${Math.max(0, Math.round(member.hp))} / ${Math.round(member.maxHp)}${member.alive ? '' : '（倒下）'}`);
+        row.child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定'));
+        scene.child(row);
+      }
     }
     scene.child(div().child(actionText(g)));
     page.child(scene)
