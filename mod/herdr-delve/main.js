@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campPageCommand, campSectionAfter, campView } from './camp-view.js';
+import { campPageCommand, campView } from './camp-view.js';
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -80,13 +80,11 @@ function campPage(game, narrow, view) {
     ['talents', '天賦樹', '尚未開放'],
     ['storage', '倉庫', `${state.storage.length} 隻`],
   ];
-  const select = key => {
-    view.campSection = campSectionAfter(view.campSection, 'select', key);
-  };
+  const select = key => campPageCommand(view, `selectCamp:${key}`);
   const item = (key, title, summary) => {
     const selected = (view.campSection || 'next') === key;
     return div().id(`camp:${key}`).p(8).rounded(4).bg(selected ? t.surface : t.background)
-      .cursor_pointer().on_click((_e, click) => click.spawn(task => { select(key); task.notify(); }))
+      .cursor_pointer().on_click((_e, click) => click.spawn(task => { if (select(key)) task.notify(); }))
       .child(`${title}　${summary}`);
   };
   page.child(div().flex().justify_between()
@@ -146,8 +144,7 @@ function campPage(game, narrow, view) {
   }
   if (narrow) {
     page.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
-      view.campSection = campSectionAfter(view.campSection, 'back');
-      task.notify();
+      if (campPageCommand(view, 'backCamp')) task.notify();
     }))
       .child('‹ 營地'));
     page.child(selectedContent());

@@ -893,3 +893,11 @@ test('openCamp／closeCamp 命令和按鈕共用營地頁狀態切換', () => {
   expect(view.campPage).toBe(false);
   expect(campPageCommand(view, 'reserveRetreat')).toBe(false);
 });
+
+test('窄版營地導覽命令可切入內容並返回目錄', () => {
+  const view = { campPage: true, campSection: null };
+  expect(campPageCommand(view, 'herdr-delve.selectCamp:next')).toBe(true);
+  expect(view.campSection).toBe('next');
+  expect(campPageCommand(view, 'herdr-delve.backCamp')).toBe(true);
+  expect(view.campSection).toBeNull();
+});

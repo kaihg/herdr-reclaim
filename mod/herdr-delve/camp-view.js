@@ -42,16 +42,30 @@ export function campSectionAfter(section, action, selected = null) {
   if (action === 'back') return null;
   return section;
 }
+const campSections = new Set(['next', 'mods', 'carry', 'talents', 'storage']);
 
 export function campPageCommand(view, command) {
-  if (command === 'openCamp' || command === 'herdr-delve.openCamp') {
+  if (typeof command !== 'string') return false;
+  const action = command.startsWith('herdr-delve.') ? command.slice('herdr-delve.'.length) : command;
+  if (action === 'openCamp') {
     view.campPage = true;
     view.campSection = null;
     return true;
   }
-  if (command === 'closeCamp' || command === 'herdr-delve.closeCamp') {
+  if (action === 'closeCamp') {
     view.campPage = false;
+    return true;
+  }
+  if (action === 'backCamp') {
+    view.campSection = campSectionAfter(view.campSection, 'back');
+    return true;
+  }
+  if (action.startsWith('selectCamp:')) {
+    const section = action.slice('selectCamp:'.length);
+    if (!campSections.has(section)) return false;
+    view.campSection = campSectionAfter(view.campSection, 'select', section);
     return true;
   }
   return false;
 }
+
