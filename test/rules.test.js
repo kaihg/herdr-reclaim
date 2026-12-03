@@ -1171,7 +1171,7 @@ test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示�
   expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
 });
 test('AC6 UI：天賦購買的按鈕與待生效提示共用完整文案', () => {
-  expect(pendingInterventionText('buyTalent:team')).toBe('[WAIT] 已收到「購買天賦」,下一拍生效');
+  expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 已收到「購買天賦」，下一拍生效');
 });
 
 test('AC8 UI：窄版天賦節點將名稱與價格素材寶石分成上下兩行', () => {
@@ -1318,7 +1318,7 @@ test('AC86 UI：營地摘要顯示倍率與只帶一隻的帶出上限', () => {
   expect(view.modifierSummary).toBe('noScroll、soloCarry');
 });
 test('AC86 UI：修飾待生效提示使用統一文案，拒絕原因定位至新增修飾列', () => {
-  expect(pendingInterventionText('setMods:noScroll')).toBe('[WAIT] 已收到「選擇修飾」,下一拍生效');
+  expect(pendingInterventionText('setMods:noScroll')).toBe('⏳ 已收到「選擇修飾」，下一拍生效');
   const state = { ...newState(869, shipped.table), modifiers: ['fewerActive', 'noCapture', 'soloCarry'] };
   const target = campRejectionTarget(state, 'mods', { what: 'setMods:noScroll,fewerActive,noCapture,soloCarry' });
   expect(target).toBe('noScroll');
@@ -1464,7 +1464,7 @@ test('AC104 UI：出發、撤退、預約與營地改動都使用同一待生效
     ['cancelRetreat', '取消預約撤退'], ['setCell:z1:normal', '選擇下一局格子'],
     ['setMods:noScroll', '選擇修飾'], ['setCarry:1,2', '調整帶出'],
   ]) {
-    expect(pendingInterventionText(input)).toBe(`[WAIT] 已收到「${label}」,下一拍生效`);
+    expect(pendingInterventionText(input)).toBe(`⏳ 已收到「${label}」，下一拍生效`);
   }
 });
 test('AC99 接縫 A：首次通關解鎖與捕捉都只留一般紀錄、不成立提示', () => {
@@ -1486,4 +1486,75 @@ test('AC99 接縫 A：首次通關解鎖與捕捉都只留一般紀錄、不成�
   expect(result.events.some(event => event.code === 'captureSuccess')).toBe(true);
   expect(result.events.some(event => event.kind === 'hint')).toBe(false);
   expect(result.state.hintUnseen).toBe(false);
+});
+
+test('旅誌 AC1/7 接縫 A：首次捕捉即使未入庫仍計入；撤退、死亡、通關各留獨立摘要', () => {
+  const { rules, state } = captureScenario({ known: false, shiny: true, hp: 0.01, seed: 0 });
+  state.run.gains = 15;
+  state.run.materials.A = 4;
+  state.run.materials.R = 2;
+  while (state.storage.length < table.capture.maxStorage) state.storage.push({ ...state.storage[0], id: state.nextId++ });
+  const caught = rules.advance(state, 'beat').state;
+  const retreat = rules.advance(caught, 'retreat').state;
+  expect(retreat.summaries).toEqual([{ cell: 'z1:normal', outcome: 'retreat', gatekeeper: null, currency: 15,
+    materials: { A: 4, B: 0, C: 0, D: 0, R: 2 }, materialCount: 6, stored: 0, missed: 1, firstCaught: 1 }]);
+  const dead = dieAt(rules, rules.advance(retreat, 'depart').state, 0, 15).state;
+  expect(dead.summaries[1]).toMatchObject({ outcome: 'death', gatekeeper: 'z1g1', firstCaught: 0 });
+  const run = dead.run;
+  run.areaIndex = 3; run.area = 'z1a4'; run.step = 15;
+  run.cur = { kind: 'fight', t: 0, units: [{ side: 'ally', member: 0, alive: true, hp: 1, maxHp: 1 }] };
+  const cleared = rules.advance(dead, 'beat').state;
+  expect(cleared.summaries.map(s => s.outcome)).toEqual(['retreat', 'death', 'clear']);
+  expect(cleared.summaries[0]).toEqual(retreat.summaries[0]);
+  expect(retreat.summaries).toHaveLength(1);
+});
+
+test('旅誌 AC2/3 接縫 A：同種兩隻各計一次；異色未捕獲也記錄，纏鬥離開不重計，可調門檻逐段解開', () => {
+  const content = load(t => {
+    t.journal.familiarity = [2, 4];
+    t.capture.shinyDenominator = 1;
+    t.areas[0].species = ['z1s02'];
+    t.areas[0].size = [[2, 1]];
+  });
+  const { rules, state } = start(content);
+  state.run.plan.fill('fight');
+  state.run.modifiers = ['noCapture'];
+  const first = rules.advance(state, 'beat').state;
+  expect(first.dex.z1s02).toMatchObject({ seen: true, shinySeen: true, familiarity: 2, lore: 2 });
+  expect(first.dex.z1s02.caught).toBeFalsy();
+  first.run.cur.t = table.fightCap;
+  const fled = rules.advance(first, 'beat');
+  expect(fled.events.some(e => e.kind === 'flee')).toBe(true);
+  expect(fled.state.dex.z1s02.familiarity).toBe(2);
+  const next = rules.advance(fled.state, 'beat').state;
+  expect(next.dex.z1s02).toMatchObject({ familiarity: 4, lore: 3 });
+});
+
+test('旅誌 AC2/3/4 接縫 A：守門者首見一段、首殺一頁；圖鑑完成與區、整層首次通關各記一次，不要求異色或全記載', () => {
+  const content = load(t => {
+    for (const area of t.areas) area.steps = 1;
+    t.gatekeeper.hp = 0.001; t.gatekeeper.atk = 0.001; t.gatekeeper.minions = 0;
+  });
+  const { rules, state } = start(content);
+  state.dex = Object.fromEntries(Object.keys(content.table.species).map(code => [code, { caught: true }]));
+  const clear = until(rules, state, es => es.some(e => e.outcome === 'clear'), 100);
+  expect(clear.state.dex.z1g1).toMatchObject({ seen: true, beaten: true, familiarity: 1, lore: 1 });
+  const pages = ['page:gate:z1g1', 'page:gate:z1g2', 'page:gate:z1g3', 'page:gate:z1g4',
+    'page:dex:z1', 'page:clear:z1', 'page:layer:normal'];
+  expect(clear.state.pages).toEqual(pages);
+  expect(clear.events.filter(e => e.kind === 'page').map(e => e.page)).toEqual(pages);
+  const again = until(rules, clear.state, es => es.some(e => e.outcome === 'clear'), 100);
+  expect(again.events.filter(e => e.kind === 'page').map(e => e.page)).toEqual(['page:layer:nightmare']);
+  const incomplete = start(content);
+  const noCatch = until(incomplete.rules, incomplete.state, es => es.some(e => e.outcome === 'clear'), 100);
+  expect(noCatch.state.pages).not.toContain('page:dex:z1');
+});
+
+test('旅誌 AC6：記載與殘頁缺文顯示代號，同一代號可由主題包提供單行正文', () => {
+  const keys = ['lore:z1s02:3', 'lore:z1g2:1', 'page:gate:z1g1', 'page:dex:z1', 'page:clear:z1', 'page:layer:affix6'];
+  const translated = loadContent(structuredClone(table), Object.fromEntries(keys.map(k => [k, `測試 ${k}`])));
+  for (const key of keys) {
+    expect(shipped.text(key)).toBe(key);
+    expect(translated.text(key)).toBe(`測試 ${key}`);
+  }
 });

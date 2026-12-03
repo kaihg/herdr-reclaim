@@ -803,3 +803,37 @@ test('AC95 接縫 B：卡關成立寫一行並只點亮一次假 Dock 徽章', a
   expect(readRecords(s.files).filter(record => record.kind === 'hint')).toHaveLength(1);
   expect(s.world.badges).toEqual(['!']);
 });
+
+test('旅誌 AC5/7 接縫 B：重開只留兩局各最後 2,000 行；再出發仍可識別被截去的局首，歷次摘要永久保留', async () => {
+  const s = sandbox(), h = await s.open();
+  for (let i = 0; i < 3; i++) {
+    await h.depart();
+    expect(h.intervene('retreat')).toBe(true);
+    await s.tick();
+  }
+  await h.depart();
+  const rows = [];
+  for (let run = 1; run <= 3; run++) {
+    rows.push({ kind: 'composition', area: 'z1a1', runStart: true });
+    for (let i = 1; i <= 2001; i++) rows.push({ run, i });
+  }
+  s.files.set(recordsPath, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  s.restart();
+  const active = await s.open();
+  const kept = readRecords(s.files);
+  expect(kept).toHaveLength(4000);
+  expect(kept[0]).toMatchObject({ run: 2, i: 2 });
+  expect(kept[1999]).toMatchObject({ run: 2, i: 2001 });
+  expect(kept[2000]).toMatchObject({ run: 3, i: 2 });
+  expect(kept[3999]).toMatchObject({ run: 3, i: 2001 });
+  expect(active.records).toEqual(kept);
+  expect(active.intervene('retreat')).toBe(true);
+  await s.tick(); await active.depart();
+  s.restart();
+  const reopened = await s.open();
+  expect(reopened.state.summaries.map(x => x.outcome)).toEqual(['retreat', 'retreat', 'retreat', 'retreat']);
+  expect(reopened.records).toHaveLength(2001);
+  expect(reopened.records[0]).toMatchObject({ run: 3, i: 3 });
+  expect(reopened.records.at(-2).outcome).toBe('retreat');
+  expect(reopened.records.at(-1).kind).toBe('composition');
+});

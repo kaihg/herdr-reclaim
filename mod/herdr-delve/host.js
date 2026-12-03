@@ -2,6 +2,7 @@ import { activity } from './activity.js';
 import { readContent } from './content.js';
 import { createRules, newState } from './rules.js';
 import { reconcileLadderState } from './ladder.js';
+import { retainedRecords } from './record-window.js';
 
 const INTERVAL = 2000;
 const REST_DELAY = 5000;
@@ -255,6 +256,7 @@ export class Expedition {
           await this.save();
           if (this.error) return;
         }
+        if (!pending.length && this.logPrevious && byteLength(this.logPrevious) <= SAVE_LIMIT) await this.writeRecords([]);
       }
       if (this.closed) return;
       if (!this.readOnly && this.runtime.owner === this && this.state?.hintUnseen) this.showBadge();
@@ -274,15 +276,19 @@ export class Expedition {
   }
 
   async writeRecords(events) {
-    const ids = new Set(this.records.map(record => record.id).filter(Number.isInteger));
-    const pending = events.filter(event => !Number.isInteger(event.id) || !ids.has(event.id));
-    if (!pending.length) return;
-    const addition = pending.map(event => JSON.stringify(event)).join('\n') + '\n';
-    const text = (this.logPrevious || '') + addition;
+    const lastId = this.records.at(-1)?.id || 0;
+    const pending = events.filter(event => !Number.isInteger(event.id) || event.id > lastId);
+    // An already oversized file is a save error, not permission to overwrite it.
+    if (this.logPrevious) checkSize(this.logPrevious, SAVE_LIMIT, '紀錄');
+    const rows = pending.length ? this.records.concat(pending) : this.records;
+    const kept = retainedRecords(rows, !!this.state.run, this.content.table.journal.recordLimit);
+    if (!pending.length && kept === rows) return;
+    const encode = records => records.map(event => JSON.stringify(event)).join('\n') + '\n';
+    const text = kept === rows ? (this.logPrevious || '') + encode(pending) : encode(kept);
     checkSize(text, SAVE_LIMIT, '紀錄');
     await this.api.writeTextFile(this.recordsPath, text, this.logPrevious);
     this.logPrevious = text;
-    this.records.push(...pending);
+    this.records = kept;
     this.runtime.logText = this.logPrevious;
   }
 

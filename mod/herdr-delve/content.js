@@ -1,3 +1,6 @@
+import { journalZones, loreCode, pageCode } from './journal.js';
+import { cellParts, ladderCells } from './ladder.js';
+
 function invalid(path, why) {
   throw new Error(`內容表無法載入：${path}：${why}`);
 }
@@ -46,7 +49,13 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'hints', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  fields(table, 'table', ['startArea', 'journal', 'hints', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  fields(table.journal, 'table.journal', ['familiarity', 'recordLimit']);
+  const thresholds = list(table.journal.familiarity, 'table.journal.familiarity');
+  if (thresholds.length !== 2) invalid('table.journal.familiarity', '需要兩道門檻');
+  num(thresholds[0], 'table.journal.familiarity[0]', { min: 2, integer: true });
+  num(thresholds[1], 'table.journal.familiarity[1]', { min: thresholds[0] + 1, integer: true });
+  num(table.journal.recordLimit, 'table.journal.recordLimit', { min: 1, integer: true });
   const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess', 'storageFull']);
   function register(value, path) {
     code(value, path);
@@ -329,6 +338,15 @@ export function loadContent(table, theme) {
   }
   if (s.maxFactor < s.minFactor) invalid('table.search.maxFactor', '不可小於 minFactor');
 
+  for (const [zone, entries] of Object.entries(journalZones(areas))) {
+    codes.add(pageCode('clear', zone));
+    codes.add(pageCode('dex', zone));
+    for (const entry of entries) {
+      for (let i = 1; i <= 3; i++) codes.add(loreCode(entry, i));
+      if (table.gatekeepers[entry]) codes.add(pageCode('gate', entry));
+    }
+  }
+  for (const cell of ladderCells(table, areas)) codes.add(pageCode('layer', cellParts(cell)[1]));
   object(theme, 'theme');
   for (const [key, value] of Object.entries(theme)) {
     if (!codes.has(key)) invalid(`theme.${key}`, '未知代號');

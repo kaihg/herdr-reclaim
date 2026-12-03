@@ -30,7 +30,7 @@ test('AC2 狀態列敘事：顯示歇息句型', () => {
 
 test('AC2 狀態列敘事：顯示待生效句型', () => {
   expect(statusNarrative({ state: { run: null }, content, pendingIntervention: 'retreat' }))
-    .toBe('[WAIT] 已收到「撤退」,下一拍生效');
+    .toBe('⏳ 已收到「撤退」，下一拍生效');
 });
 
 test('AC1 狀態列與遊戲頁共用完整存檔錯誤字串', () => {

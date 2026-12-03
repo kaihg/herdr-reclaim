@@ -96,7 +96,7 @@ export function pendingInterventionText(input) {
   else if (input === 'releaseBatch') label = '批次放生';
   else if (/^buyTalent:/.test(input)) label = '購買天賦';
   else label = ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
-  return `[WAIT] 已收到「${label}」,下一拍生效`;
+  return `⏳ 已收到「${label}」，下一拍生效`;
 }
 
 export function talentNodeLines(narrow, title, price) {

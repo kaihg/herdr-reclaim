@@ -8,6 +8,7 @@ import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { routeHintSummary, statusErrorText } from './status-message.js';
 import { hintRecordText } from './hint-message.js';
+import { journalCommand, journalLink, renderJournal } from './journal-view.js';
 import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
@@ -75,6 +76,8 @@ function actionText(game) {
 function recordText(game, event) {
   const text = game.content.text;
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
+  if (event.kind === 'page') return `解鎖殘頁：${text(event.page)}`;
+  if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
   if (event.kind === 'modifiersUnlocked') return '首次通關難度階梯第一格，修飾已開放';
   if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
   if (event.kind === 'hint') return hintRecordText(game.content, event);
@@ -372,6 +375,7 @@ export default class Delve extends View {
           if (commandOnce(this.game, normalized)) await openCampFromStatus(this.game);
           continue;
         }
+        if (journalCommand(this, normalized)) { task.notify(); continue; }
         if (campPageCommand(this, command)) { task.notify(); continue; }
         if (normalized === 'releaseBatch' && requestBatchRelease(this)) { task.notify(); continue; }
         if (this.game.intervene(normalized)) task.notify();
@@ -411,6 +415,7 @@ export default class Delve extends View {
     const text = g.content.text;
     const narrow = this.narrow;
     if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
+    if (this.journal) return renderJournal(page, g, this, t, dispatchCommand, cellTitle, recordText);
     if (this.campPage) {
       if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
         const deadline = this.releaseBatchUntil;
@@ -449,6 +454,9 @@ export default class Delve extends View {
       .on_click((_e, click) => click.spawn(task => {
         dispatchCommand('openCamp'); task.notify();
       })).child('營地頁');
+    const journalLinks = () => div().flex().flex_wrap().gap(8)
+      .child(journalLink('openJournal', '旅誌 ›', dispatchCommand, t))
+      .child(journalLink('openRecords', '全部紀錄 ›', dispatchCommand, t));
     if (!run) {
       const carried = (g.state?.carry ?? []).map(id => g.state.storage.find(ind => ind.id === id)).filter(Boolean);
       const names = carried.map(ind => g.content.text(ind.sp)).join('、');
@@ -461,6 +469,7 @@ export default class Delve extends View {
       for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {
         page.child(div().text_color(t.muted).child(recordText(g, event)));
       }
+      page.child(journalLinks());
       return page;
     }
     const area = g.content.areas[run.area];
@@ -510,6 +519,7 @@ export default class Delve extends View {
     const records = g.records.slice(-4);
     if (!records.length) page.child(div().text_color(t.dim).child('還沒走完第一步。'));
     for (const event of records) page.child(div().child(recordText(g, event)));
+    page.child(journalLinks());
     page.child(div().text_color(t.muted).child(`本局修飾　${(run.modifiers || []).length
       ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${modifierMultiplier(run.modifiers, g.content.table).text}`
       : '無　結算 ×1'}`));

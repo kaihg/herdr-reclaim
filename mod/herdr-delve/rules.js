@@ -1,4 +1,5 @@
 import { cellParts, difficultyFor, ladderCells, unlocksAfterClear } from './ladder.js';
+import { clearPages, journalZones, observe, summarize, unlockPage, zoneComplete } from './journal.js';
 export function modifierMultiplier(modifiers, table) {
   const value = modifiers.reduce((rate, code) => rate * table.modifiers.entries[code].multiplier, 1);
   const rounded = Math.round((value + Number.EPSILON * Math.abs(value)) * 100) / 100;
@@ -9,7 +10,8 @@ const TYPE_COUNT = 6;
 
 
 // Herdr's QuickJS runtime has no deep-clone global; the state is JSON save data.
-const clone = value => JSON.parse(JSON.stringify(value));
+// Summaries are append-only; share the immutable history until a run actually ends.
+const clone = ({ summaries, ...value }) => ({ ...JSON.parse(JSON.stringify(value)), summaries: summaries || [] });
 export function newState(seed, table) {
   const sp = table.starter.species;
   const firstZone = /^([a-z]\d+)a\d+$/.exec(table.startArea)?.[1] || 'z1';
@@ -23,6 +25,7 @@ export function newState(seed, table) {
     storage: [{ id: 1, sp, trait: table.starter.trait, shiny: false, skills: table.species[sp].skills.slice(0, 2) }],
     carry: [1],
     dex: {},
+    pages: [], summaries: [],
     mats: { A: 0, B: 0, C: 0, D: 0, R: 0 },
     talents: { team: 0, supply: 0, catch: 0, storage: 0, power: 0 },
     modifiersUnlocked: false,
@@ -43,6 +46,11 @@ export function newState(seed, table) {
 // from the content table: stats, roles, rarity, area multipliers and skills.
 export function createRules({ table, areas }) {
   const areaList = Object.values(areas);
+  const zones = journalZones(areas);
+  function checkCollection(state, events) {
+    const [zone] = cellParts(state.run.cell);
+    if (zoneComplete(zones[zone], state.dex, table.gatekeepers)) unlockPage(state, events, 'dex', zone);
+  }
   function areaOf(code) { return areas[code]; }
   function frontierIndex(state) {
     const cells = ladderCells(table, areas);
@@ -192,7 +200,7 @@ export function createRules({ table, areas }) {
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
     const { area, plan, mix } = mixArea(state, 0, selectedAreas);
-    events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
+    events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix, runStart: true });
     const scrollTalents = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'scroll').length;
     const modifierRate = modifierMultiplier(modifiers, table);
     startHintRun(state, `${zone}:${difficulty}`, events);
@@ -365,6 +373,7 @@ export function createRules({ table, areas }) {
       unit.shiny = randCapture(state) < table.capture.shinyNumerator / table.capture.shinyDenominator;
       unit.difficulty = difficulty;
     }
+    if (side === 'enemy') observe(state, unit, table.journal.familiarity);
     return unit;
   }
 
@@ -496,6 +505,7 @@ export function createRules({ table, areas }) {
     if (outcome === 'clear') {
       const firstClear = !state.cleared.includes(run.cell);
       if (firstClear) state.cleared.push(run.cell);
+      if (firstClear) clearPages(state, events, run.cell, zones);
       const ladder = ladderCells(table, areas);
       if (firstClear && run.cell === ladder[0] && !state.modifiersUnlocked) {
         state.modifiersUnlocked = true;
@@ -511,6 +521,7 @@ export function createRules({ table, areas }) {
     }
     const record = { type: 'record', kind: 'end', outcome, cell: run.cell, unlocked: unlockedCell,
       area: run.area, step: run.step, settled, settledMaterials, rate };
+    summarize(state, run, record, catches, outcome === 'death' && run.step === areaOf(run.area).steps ? areaOf(run.area).gatekeeper : null);
     if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
     events.push(record);
     if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
@@ -547,6 +558,14 @@ export function createRules({ table, areas }) {
     unit.alive = false;
     unit.hp = 0;
     if (unit.side === 'enemy') {
+      if (unit.gatekeeper) {
+        const entry = (state.dex ||= {})[unit.sp] ||= {};
+        if (!entry.beaten) {
+          entry.beaten = true;
+          unlockPage(state, events, 'gate', unit.sp);
+          checkCollection(state, events);
+        }
+      }
       const multiplier = fight.gatekeeper === unit.sp ? table.xp.gatekeeperMultiplier : 1;
       const xp = table.xp.perLevel * unit.level * multiplier;
       state.run.xp += xp;
@@ -762,6 +781,10 @@ export function createRules({ table, areas }) {
     const isNew = !dex.caught;
     dex.caught = true;
     dex.shinySeen = dex.shinySeen || shiny;
+    if (isNew) {
+      run.firstCaught = (run.firstCaught || 0) + 1;
+      checkCollection(state, events);
+    }
 
     let memberIndex = -1;
     if (run.team.length < teamLimit(run)) {
@@ -952,6 +975,7 @@ export function createRules({ table, areas }) {
       next.currency = (next.currency || 0) + settled;
       const record = { type: 'record', kind: 'end', outcome: 'retreat', area: run.area, step: run.step,
         settled, settledMaterials, rate: run.modifierMultiplier || 1 };
+      summarize(next, run, record, catches, null);
       if (run.caught?.length) Object.assign(record, { catches: catches.stored, storageMissed: catches.missed });
       if (run.cur?.captures?.length) record.captures = run.cur.captures;
       events.push(record);

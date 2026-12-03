@@ -1,5 +1,6 @@
 {
   "hints": { "stuckRuns": 5, "farmRuns": 10 },
+  "journal": { "familiarity": [5, 15], "recordLimit": 2000 },
   "startArea": "z1a1",
   "difficulty": {
     "fixed": [
