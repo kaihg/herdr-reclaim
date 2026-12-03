@@ -122,6 +122,11 @@ export function talentNodeLines(narrow, title, price) {
 export function campPageCommand(view, command) {
   if (typeof command !== 'string') return false;
   const action = command.startsWith('herdr-delve.') ? command.slice('herdr-delve.'.length) : command;
+  if (action === 'campEnd' || action === 'campTop') {
+    if (!view.campPage || view.campFooterIndex == null) return false;
+    view.campScroll.scroll_to_item(action === 'campTop' ? 0 : view.campFooterIndex);
+    return true;
+  }
   if (action === 'openCamp') {
     view.campPage = true;
     return true;

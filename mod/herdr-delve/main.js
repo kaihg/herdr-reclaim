@@ -96,9 +96,13 @@ function campPage(game, narrow, view) {
   const section = view.campSection;
   const inside = narrow && section;
   const heading = inside ? `營地 › ${menu.find(row => row[0] === section)[1]}` : '營地';
-  page.child(v_flex().gap(2)
-    .child(div().text_size(20).child(heading))
-    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 回到冒險')));
+  const navigation = h_flex().gap(6)
+    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 回到冒險'));
+  const hasNotice = game.readOnly || game.pendingIntervention === 'depart' || !!run;
+  // Direct children: heading, optional notice, selected section, then the footer.
+  view.campFooterIndex = section === 'carry' || section === 'storage' || section === 'talents' ? 2 + Number(hasNotice) : null;
+  if (view.campFooterIndex !== null) navigation.child(link('campEnd', '到頁尾 ›'));
+  page.child(v_flex().gap(2).child(div().text_size(20).child(heading)).child(navigation));
   if (game.readOnly || game.pendingIntervention === 'depart') page.child(div().text_color(t.muted).child(gameScene(game)));
   else if (run) page.child(div().child('這一局照常前進；以下只影響下一局'));
   const now = Date.now(), receipt = game.runtime.campReceipt;
@@ -309,6 +313,7 @@ function campPage(game, narrow, view) {
     if (sectionFirst) right.child(preparation());
     page.child(h_flex().items_start().gap(12).child(directory).child(right));
   }
+  if (view.campFooterIndex !== null) page.child(link('campTop', '‹ 回到頁首'));
   return page;
 }
 
