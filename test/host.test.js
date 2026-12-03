@@ -48,6 +48,29 @@ function sandbox(base = searchOnly) {
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
 
+test('#91 接縫 B：替換 mod 後讀到新版主題，仍從原本的局與紀錄接續', async () => {
+  const s = sandbox();
+  const first = await s.open();
+  await first.depart();
+  for (let i = 0; i < table.search.actions.length; i++) await s.tick();
+  await first.close();
+  const previous = JSON.parse(s.files.get(save)).state;
+  const records = readRecords(s.files);
+  expect(records.some(row => row.kind === 'search')).toBe(true);
+
+  // 宿主卸載舊 copy，再從相同的 mods 路徑載入新版本；data 不動。
+  s.restart();
+  s.files.set(`${home}/mods/herdr-delve/theme.json`, JSON.stringify({
+    ...theme, [previous.run.area]: '更新後的區域名',
+  }));
+  const updated = await s.open();
+  expect(updated.content.text(updated.state.run.area)).toBe('更新後的區域名');
+  expect(updated.state).toEqual(previous);
+  expect(updated.records).toEqual(records);
+  await s.tick();
+  expect(updated.state.run.action).not.toBe(previous.run.action);
+});
+
 test.each([2, 3])('#96 接縫 B：讀取舊存檔的第 %i 階尋常特質，帶出仍用原倍率', async tier => {
   const s = sandbox(), old = newState(42, table);
   Object.assign(old.storage[0], { trait: 'tough', traitTier: tier });

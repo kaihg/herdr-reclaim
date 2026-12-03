@@ -1,0 +1,36 @@
+# herdr-delve：主角冒險
+
+日常 layout 多一行狀態列，告訴你主角正在做什麼；點開才看見整局冒險。它是 mod，不是要取代工作環境的新 layout。
+
+![主角冒險](preview.png)
+
+## What you see｜畫面
+
+有 tab 列時，左邊保留原本的 tab 列，右邊 440 px 放狀態列：一行敘事與「營地」或「出發」。沒有 tab 列時，狀態列浮在視窗右上角。遊戲 tab 依序呈現這一局的進度、當前場景、夥伴與最近紀錄；營地調整下一局，旅誌可翻局摘要、圖鑑與殘頁。字體與配色沿用 herdr 主題。
+
+## How it behaves｜操作
+
+主角只在有 agent 回報 `working` 時行進；全部在等回覆、閒置、完成或狀態未知就歇息，停在原處，不補算。即使有多個 agent 或同時開狀態列與遊戲 tab，仍只有一位主角。點狀態列文字開遊戲 tab；點旁邊的動作可進營地或出發。指令面板另有「主角冒險：遊戲 tab」和「主角冒險：營地頁」。不新增按鍵，也不修改 `keys.json`。
+
+## Built from｜agent 安裝步驟
+
+1. **寫入前**讀這份 recipe、隨附 mod 及本機 herdr 的 add 說明。向使用者說明 [README 的安裝影響](README.md#install安裝)：讀取 herdr 的活動與視窗資訊、自己的內容與存檔；只執行 `mkdir -p` 和 `herdr-app do`，不讀專案、不連網。安裝會修改一份 layout。
+2. 以 `herdr-app status` 的 `layout` 固定本次目標；以下路徑皆相對於 `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`。讀 `layouts/<原名>.json`，以宿主的 `installed.json` 中 `layout:<原名>` 判斷是否內建。**只裝到當下顯示的這一份**；不要遍歷修改其他 layout。若已裝本 mod，改走 README 的 Update；遇到無關的同名資料夾先停，不覆蓋、不自行改名。
+3. 個人 layout 直接沿用。**內建 layout 要先問**：「是否要建立並切到 `<原名>-delve`？副本不會跟著內建版更新。」拒絕就停止，不寫檔。同意才執行 `herdr-app do layout.clone --name "$name" --as "${name}-delve"`（`name` 是步驟 2 取得的原名）。若同名副本已存在，停止，不覆蓋或自動切換。再用 `status` 確認顯示的是指定目標，若使用者已切換就停止。
+4. 將 repo 的 `mod/herdr-delve/` 複製成 app home 的 `mods/herdr-delve/`，包含 `mod.json`、內容表、主題包及 `THEME-NOTICE`。不用複製 repo 根目錄的說明或預覽，不裝 layout、hook、快捷鍵或外部程序。`place` 保持 `none`。
+5. 保留目標 layout 原檔的備份。依下列分支局部修改；`content.mod` 才是 mod 名，不靠節點 `id` 猜用途。狀態列的 `content` 一律是 `{"mod":"herdr-delve","props":{"part":"status"}}`；無此 prop 的遊戲 tab 則顯示完整遊戲。確認可見位置若已有狀態列，就沿用，不重複加。
+   - **有 `content.mod == "tabs"` 的 block：**在原位置包成 row，左子節點是原 tabs block（保留原 id、props 與外觀），右子節點是狀態列 block（`size: {"px":440}`）。把 tabs 原先從父節點取得的尺寸留在新 row 上，左側改 `size: {"weight":1}`。新增的 id 不可和現有 id 衝突；維持原本的可見性與 stack 選取關係。多條 tab 列只選目前顯示的一條；無法判斷哪條時先問，不全加。結構見 [可載入的最小範例](mod/herdr-delve/recipes/statusbar-example.json)，**不要把範例整份覆蓋原 layout**。
+   - **沒有 tabs block：**在根節點的 `floating` 陣列追加下列一項；沒有陣列才建立，保留其餘浮動項目。id 若已被使用就換未使用的 id。這是隨內容決定寬度的浮動 block，不是 440 px 的 row，也不需 `peek`。
+
+     ```json
+     {"id":"delve-status","edge":"top","align":"end","content":{"mod":"herdr-delve","props":{"part":"status"}}}
+     ```
+
+## Watch out｜限制
+
+指令要在已有 space 的 herdr 視窗中使用。`herdr-delve.openCampFromStatus` 是無參數的 mod 指令，需要畫面上有一份 mod 在接收；換到沒有狀態列的 layout 並重開 herdr，請先用「主角冒險：遊戲 tab」或 `tab.new` 開啟遊戲。主題包的名稱與文字權利見 [權利聲明](mod/herdr-delve/THEME-NOTICE)。公開發佈至 herdr.dev 使用 repo topic `herdr-mod`，安裝者不需設定 topic。
+
+## Done when｜驗收
+
+- 執行 `herdr-app check "$app_home/mods/herdr-delve"`（`app_home` 是步驟 2 的 app home）；`herdr-app status` 仍是目標 layout 且沒有新增錯誤。`check` 只驗 mod，不驗 layout。實際看畫面，確認原 tab 列可用且右邊只有一條狀態列；沒有 tab 列時，確認右上角顯示敘事，`status.floats` 回報 `edge: top`、`align: end`。
+- 在已有 space 的視窗，用指令面板的「主角冒險：營地頁」從狀態列進入營地，應同時看見「下一局」與「倉庫」。切回工作 tab 後仍看得到狀態列。CLI 對應指令與更新、移除方式見 [README](README.md)。驗收不需出發或改動玩家進度。
