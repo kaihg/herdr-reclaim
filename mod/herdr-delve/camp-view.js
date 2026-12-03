@@ -1,7 +1,9 @@
 import { ladderCells } from './ladder.js';
 
 export function campView(state, table, areas, layer) {
-  const carryLimit = Math.min(table.capture.maxCarry, 1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
+  const modifiers = state.modifiers || [];
+  const carryLimit = Math.min(modifiers.includes('soloCarry') ? 1 : table.capture.maxCarry,
+    1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
   const storageCapacity = table.capture.maxStorage + table.talents.storage.slice(0, state.talents?.storage || 0)
     .reduce((sum, node) => sum + node.capacity, 0);
   const cells = ladderCells(table, areas);
@@ -9,10 +11,14 @@ export function campView(state, table, areas, layer) {
   const frontier = cells.find(cell => !state.cleared.includes(cell)) || cells[cells.length - 1];
   const layers = table.difficulty.fixed.map(entry => entry.code);
   for (let i = 1; i <= table.difficulty.affixPool.length; i++) layers.push(`affix${i}`);
+  const modifierSummary = modifiers.length ? modifiers.join('、') : '未選';
+  const modifierMultiplier = modifiers.reduce((rate, code) => rate * table.modifiers.entries[code].multiplier, 1);
   return {
     carrySummary: `${state.carry.length}/${carryLimit}`,
     storageSummary: `${state.storage.length}/${storageCapacity}`,
     cells,
+    modifierSummary,
+    modifierMultiplier,
     frontier,
     nextCell: cells[Math.max(0, current + 1)] || frontier,
     sameAsRun: !state.run || state.cell === state.run.cell,
@@ -61,6 +67,13 @@ export function campRejectionTarget(state, section, rejection) {
     const id = Number(match[1]);
     return state.carry.includes(id) && state.storage.some(individual => individual.id === id) ? id : null;
   }
+  if (section === 'mods') {
+    const match = /^setMods:(.*)$/.exec(rejection.what);
+    if (match) {
+      const added = match[1].split(',').filter(code => code && !state.modifiers?.includes(code));
+      if (added.length === 1) return added[0];
+    }
+  }
   return null;
 }
 
@@ -73,6 +86,7 @@ export function pendingInterventionText(input) {
   let label = input;
   if (/^lock:\d+$/.test(input)) label = '切換夥伴鎖定';
   else if (/^setCell:/.test(input)) label = '選擇下一局格子';
+  else if (/^setMods:/.test(input)) label = '選擇修飾';
   else if (/^buyTalent:/.test(input)) label = '購買天賦';
   else label = ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
   return `⏳ 已收到「${label}」，下一拍生效`;

@@ -30,6 +30,16 @@
   "scrollBeats": 6,
   "fightCap": 150,
   "deathSettlement": 0.7,
+  "modifiers": {
+    "maxSelected": 3,
+    "entries": {
+      "noScroll": { "multiplier": 1.15, "group": "supply" },
+      "halfSupply": { "multiplier": 1.1, "group": "supply" },
+      "fewerActive": { "multiplier": 2.0, "group": "active" },
+      "noCapture": { "multiplier": 1.5, "group": "capture" },
+      "soloCarry": { "multiplier": 1.4, "group": "carry" }
+    }
+  },
   "materials": {
     "ordinary": ["A", "B", "C", "D"],
     "rare": "R",

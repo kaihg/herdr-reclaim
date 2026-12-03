@@ -1173,3 +1173,135 @@ test('AC8 UI：窄版天賦節點將名稱與價格素材寶石分成上下兩�
   expect(talentNodeLines(false, '每步回復 +5%', '14400 金・藥草 15・寶石 3'))
     .toEqual(['每步回復 +5%　14400 金・藥草 15・寶石 3']);
 });
+
+test('AC86 接縫 A：倍率由內容表定義並按所選修飾相乘套用於貨幣與素材', () => {
+  expect(shipped.table.modifiers.entries).toMatchObject({
+    noScroll: { multiplier: 1.15 }, halfSupply: { multiplier: 1.1 },
+    fewerActive: { multiplier: 2 }, noCapture: { multiplier: 1.5 }, soloCarry: { multiplier: 1.4 },
+  });
+  const rules = createRules(shipped);
+  const state = newState(861, shipped.table);
+  state.modifiersUnlocked = true;
+  const selected = rules.advance(state, 'setMods:fewerActive,soloCarry');
+  expect(selected.events).toMatchObject([{ type: 'action', code: 'setMods' }]);
+  const departed = rules.advance(selected.state, 'depart').state;
+  expect(departed.run.modifiers).toEqual(['fewerActive', 'soloCarry']);
+  expect(departed.run.modifierMultiplier).toBeCloseTo(2.8);
+  departed.run.gains = 101;
+  departed.run.materials = { A: 2, B: 2, C: 2, D: 2, R: 2 };
+  const ended = rules.advance(departed, 'retreat');
+  expect(ended.state.currency).toBe(282);
+  expect(ended.state.mats).toMatchObject({ A: 5, B: 5, C: 5, D: 5, R: 5 });
+  const dead = rules.advance(selected.state, 'depart').state;
+  dead.run.gains = 101;
+  dead.run.materials = { A: 2, B: 2, C: 2, D: 2, R: 2 };
+  dead.run.scrolls = 0;
+  dead.run.team[0].alive = false;
+  dead.run.team[0].hp = 0;
+  dead.run.cur = {
+    kind: 'fight', t: 0, haste: { ally: 0, enemy: 0 }, hasteMult: 1,
+    units: [
+      { side: 'ally', member: 0, alive: false, hp: 0, maxHp: 100 },
+      { side: 'enemy', sp: 'z1s02', alive: false, gatekeeper: true, hp: 0, maxHp: 100 },
+    ],
+  };
+  const death = rules.advance(dead, 'beat');
+  expect(death.events.find(event => event.kind === 'end')).toMatchObject({ outcome: 'death', settled: 197 });
+  expect(death.state.mats).toMatchObject({ A: 3, B: 3, C: 3, D: 3, R: 3 });
+  const fractional = structuredClone(dead);
+  fractional.run.gains = 1000;
+  fractional.run.modifiers = ['noScroll'];
+  fractional.run.modifierMultiplier = 1.15;
+  fractional.run.materials = { A: 1000, B: 1000, C: 1000, D: 1000, R: 1000 };
+  const rounded = rules.advance(fractional, 'beat');
+  expect(rounded.events.find(event => event.kind === 'end')).toMatchObject({ outcome: 'death', settled: 805 });
+  expect(rounded.state.mats).toMatchObject({ A: 805, B: 805, C: 805, D: 805, R: 805 });
+});
+
+test('AC86 接縫 A：修飾未開放、超過三個與同規則互斥均拒絕且不改配置', () => {
+  const rules = createRules(shipped);
+  const state = newState(862, shipped.table);
+  expect(rules.advance(state, 'setMods:noScroll').events[0].why).toContain('通關難度階梯第一格');
+  state.modifiersUnlocked = true;
+  for (const [input, why] of [
+    ['setMods:noScroll,halfSupply', '無回城卷與補給減半互斥'],
+    ['setMods:noScroll,fewerActive,noCapture,soloCarry', '修飾最多 3 個，先拿掉一個'],
+  ]) {
+    const result = rules.advance(state, input);
+    expect(result.state).toEqual(state);
+    expect(result.events[0]).toMatchObject({ type: 'reject', why });
+  }
+});
+
+test('AC86 接縫 A：無回城卷、補給減半與不捕捉改變各自的局中規則', () => {
+  const rules = createRules(shipped);
+  const noScroll = { ...newState(863, shipped.table), modifiersUnlocked: true, modifiers: ['noScroll'] };
+  expect(rules.advance(noScroll, 'depart').state.run.scrolls).toBe(0);
+  const noCapture = { ...newState(864, shipped.table), modifiersUnlocked: true, modifiers: ['noCapture'] };
+  const run = rules.advance(noCapture, 'depart').state;
+  run.run.plan[0] = 'fight';
+  run.run.cur = null;
+  let state = run;
+  const actions = [];
+  for (let i = 0; i < 30 && state.run.step === 1; i++) {
+    const result = rules.advance(state, 'beat');
+    state = result.state;
+    actions.push(...result.events.filter(event => event.type === 'action').map(event => event.code));
+  }
+  expect(actions).not.toContain('captureAttempt');
+  const supplyRun = rules.advance(newState(865, shipped.table), 'depart').state.run;
+  supplyRun.modifiers = ['halfSupply'];
+  supplyRun.supply = 1;
+  supplyRun.team = [{ id: 1, hp: 0, maxHp: 100, alive: false }];
+  const supply = rules.advance({ ...newState(865, shipped.table), run: supplyRun }, 'beat').state;
+  expect(supply.run.team[0]).toMatchObject({ alive: true, hp: 50 });
+});
+
+test('AC86 接縫 A：少一隻上場與只帶一隻限制開局隊伍人數', () => {
+  const rules = createRules(shipped);
+  const state = newState(866, shipped.table);
+  state.modifiersUnlocked = true;
+  state.storage.push(
+    { id: 2, sp: 'z1s03', trait: null, skills: shipped.table.species.z1s03.skills.slice(0, 2) },
+    { id: 3, sp: 'z1s03', trait: null, skills: shipped.table.species.z1s03.skills.slice(0, 2) },
+  );
+  state.carry = [1, 2, 3];
+  state.talents.team = 2;
+  const fewer = rules.advance(state, 'setMods:fewerActive').state;
+  expect(rules.advance(fewer, 'depart').state.run.team).toHaveLength(2);
+  const solo = rules.advance(state, 'setMods:soloCarry').state;
+  expect(rules.advance(solo, 'depart').state.run.team).toHaveLength(1);
+  expect(rules.advance(solo, 'setCarry:1,2').events[0]).toMatchObject({ type: 'reject', why: '帶出數已滿' });
+});
+
+test('AC86 接縫 A：首次通關階梯第一格開放修飾並只寫一行紀錄', () => {
+  const content = load(t => {
+    for (const area of t.areas) area.steps = 1;
+    t.gatekeeper.hp = 0.001;
+    t.gatekeeper.atk = 0.001;
+    t.gatekeeper.minions = 0;
+  });
+  const rules = createRules(content);
+  const started = rules.advance(newState(867, content.table), 'depart');
+  const result = until(rules, started.state, events => events.some(event => event.kind === 'modifiersUnlocked'), 100);
+  const unlocks = result.events.filter(event => event.kind === 'modifiersUnlocked');
+  expect(result.state.modifiersUnlocked).toBe(true);
+  expect(unlocks).toHaveLength(1);
+  expect(result.state.cleared).toContain('z1:normal');
+  expect(result.state.unlocked).toContain('z1:nightmare');
+});
+
+test('AC86 UI：營地摘要顯示倍率與只帶一隻的帶出上限', () => {
+  const state = { ...newState(868, shipped.table), modifiersUnlocked: true, modifiers: ['noScroll', 'soloCarry'] };
+  state.talents.team = 2;
+  const view = campView(state, shipped.table, shipped.areas, 'normal');
+  expect(view.carrySummary).toBe('1/1');
+  expect(view.modifierMultiplier).toBeCloseTo(1.61);
+  expect(view.modifierSummary).toBe('noScroll、soloCarry');
+});
+test('AC86 UI：修飾待生效提示使用統一文案，拒絕原因定位至新增修飾列', () => {
+  expect(pendingInterventionText('setMods:noScroll')).toBe('⏳ 已收到「選擇修飾」，下一拍生效');
+  const state = { ...newState(869, shipped.table), modifiers: ['fewerActive', 'noCapture', 'soloCarry'] };
+  const target = campRejectionTarget(state, 'mods', { what: 'setMods:noScroll,fewerActive,noCapture,soloCarry' });
+  expect(target).toBe('noScroll');
+});

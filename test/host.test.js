@@ -511,3 +511,30 @@ test('AC7 接縫 B：天賦不足拒絕保留原因四秒後清除且存檔未�
   expect(h.rejection).toBeNull();
   await h.close();
 });
+
+test('AC86 接縫 B：假 herdr 介面以 nextCommand 字串佇列修飾並保留四秒拒絕原因', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('setMods:noScroll')).toBe(true);
+  await s.tick();
+  expect(h.rejection).toMatchObject({ what: 'setMods:noScroll' });
+  expect(h.rejection.why).toContain('修飾尚未開放');
+  await s.tick(4000);
+  expect(h.rejection).toBeNull();
+  await s.tick(2000);
+  h.state.modifiersUnlocked = true;
+  expect(h.intervene('setMods:noScroll,halfSupply')).toBe(true);
+  await s.tick();
+  expect(h.state.modifiers).toEqual([]);
+  expect(h.rejection.why).toContain('互斥');
+  await h.close();
+});
+
+test('AC86 接縫 B：修飾 nextCommand 字串在已解鎖時套用並寫入存檔', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.modifiersUnlocked = true;
+  expect(h.intervene('setMods:noScroll,fewerActive')).toBe(true);
+  await s.tick();
+  expect(h.state.modifiers).toEqual(['noScroll', 'fewerActive']);
+  expect(JSON.parse(s.files.get(save)).state.modifiers).toEqual(['noScroll', 'fewerActive']);
+  await h.close();
+});

@@ -5,6 +5,11 @@ import { agents, terminals, machines, panes, theme, checking, appHome, readTextF
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 
+const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
+
+function formatMultiplier(value) {
+  return String(Number(value.toFixed(2)));
+}
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
 }
@@ -35,7 +40,7 @@ function actionText(game) {
 function recordText(game, event) {
   const text = game.content.text;
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
-  if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
+  if (event.kind === 'modifiersUnlocked') return '首次通關難度階梯第一格，修飾已開放';
   if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
   const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
   const withCaptures = line => captures ? `${line}；${captures}` : line;
@@ -83,12 +88,18 @@ function campPage(game, narrow, view) {
   const text = game.content.text;
   const state = game.state, run = state.run;
   const page = v_flex().size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(12).gap(10);
-  const carryLimit = Math.min(game.content.table.capture.maxCarry, 1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
+  const modifiers = state.modifiers || [];
+  const carryLimit = Math.min(modifiers.includes('soloCarry') ? 1 : game.content.table.capture.maxCarry,
+    1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
   const storageCapacity = game.content.table.capture.maxStorage + game.content.table.talents.storage
     .slice(0, state.talents?.storage || 0).reduce((sum, node) => sum + node.capacity, 0);
+  const labels = modifierLabels;
+  const modifierSummary = modifiers.length ? modifiers.map(code => labels[code]).join('、') : '未選';
+  const multiplier = formatMultiplier(modifiers.reduce((rate, code) => rate * game.content.table.modifiers.entries[code].multiplier, 1));
+  const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(ladderCells(game.content.table, game.content.areas)[0]);
   const menu = [
     ['next', '下一局', `${cellTitle(game, state.cell)}${game.pendingIntervention ? ' ⏳' : ''}`],
-    ['mods', '修飾', '尚未開放'],
+    ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · ×${multiplier}` : '通關第一格後開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
     ['talents', '天賦樹', `${Object.values(state.talents || {}).reduce((sum, value) => sum + (Number(value) || 0), 0)} 項已購`],
     ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
@@ -192,6 +203,40 @@ function campPage(game, narrow, view) {
       }
       return out;
     }
+    if (section === 'mods') {
+      const out = v_flex().gap(8);
+      const rejection = game.rejection?.until > Date.now() && game.rejection.what.startsWith('setMods:') ? game.rejection : null;
+      out.child(div().text_size(16).child('修飾'));
+      if (!modifiersUnlocked) {
+        out.child(div().child('通關難度階梯第一格後開放修飾。'));
+        return out;
+      }
+      const selected = new Set(modifiers);
+      for (const [code, label] of Object.entries(labels)) {
+        const row = v_flex().gap(4).p(7).rounded(4).bg(t.surface);
+        const waiting = game.pendingIntervention?.startsWith('setMods:');
+        row.child(div().child(`${selected.has(code) ? '✓ ' : ''}${label}　×${game.content.table.modifiers.entries[code].multiplier}`));
+        row.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
+          if (waiting) return;
+          const next = new Set(selected);
+          if (next.has(code)) next.delete(code); else next.add(code);
+          if (game.intervene(`setMods:${[...next].join(',')}`)) task.notify();
+        })).child(selected.has(code) ? '移除' : '選擇'));
+        if (rejection && campRejectionTarget(state, section, rejection) === code) {
+          row.child(div().text_color(t.accent).child(`✕ ${rejection.why}`));
+        }
+        out.child(row);
+      }
+      if (rejection && campRejectionTarget(state, section, rejection) === null) {
+        out.child(div().text_color(t.accent).child(`✕ ${rejection.why}`));
+      }
+      if (game.pendingIntervention?.startsWith('setMods:')) {
+        out.child(div().text_color(t.accent).child(pendingInterventionText(game.pendingIntervention)));
+      }
+      out.child(div().text_color(t.muted).child(`下一局結算倍率　×${multiplier}　（${modifierSummary}）`));
+      return out;
+    }
+
     if (section !== 'next') return div().child(`${menu.find(row => row[0] === section)?.[1]}：此票尚未實作`);
     const model = campView(state, game.content.table, game.content.areas, view.campLayer);
     const frontier = model.frontier;
@@ -411,6 +456,9 @@ export default class Delve extends View {
     const records = g.records.slice(-4);
     if (!records.length) page.child(div().text_color(t.dim).child('還沒走完第一步。'));
     for (const event of records) page.child(div().child(recordText(g, event)));
+    page.child(div().text_color(t.muted).child(`本局修飾　${(run.modifiers || []).length
+      ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${formatMultiplier(run.modifierMultiplier)}`
+      : '無　結算 ×1'}`));
     page.child(div().child(`回城卷　${run.scrolls}${run.supply ? ` · 補給 ${run.supply} 拍` : ''}`));
     if (g.pendingIntervention) page.child(div().text_color(t.accent)
       .child(pendingInterventionText(g.pendingIntervention)));

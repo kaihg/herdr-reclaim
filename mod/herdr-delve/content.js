@@ -46,7 +46,7 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
   const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess', 'storageFull']);
   function register(value, path) {
     code(value, path);
@@ -120,6 +120,15 @@ export function loadContent(table, theme) {
   num(table.baseScrolls, 'table.baseScrolls', { integer: true, min: 0 });
   num(table.deathSettlement, 'table.deathSettlement', { min: 0, max: 1 });
   for (const k of ['scrollBeats', 'fightCap']) num(table[k], `table.${k}`, { positive: true, integer: true, min: 1 });
+  fields(table.modifiers, 'table.modifiers', ['maxSelected', 'entries']);
+  num(table.modifiers.maxSelected, 'table.modifiers.maxSelected', { positive: true, integer: true });
+  object(table.modifiers.entries, 'table.modifiers.entries');
+  for (const [id, entry] of Object.entries(table.modifiers.entries)) {
+    code(id, `table.modifiers.entries.${id}`);
+    fields(entry, `table.modifiers.entries.${id}`, ['multiplier', 'group']);
+    num(entry.multiplier, `table.modifiers.entries.${id}.multiplier`, { positive: true });
+    if (typeof entry.group !== 'string' || !entry.group) invalid(`table.modifiers.entries.${id}.group`, '需要互斥群組');
+  }
   const materials = table.materials;
   object(materials, 'table.materials');
   list(materials.ordinary, 'table.materials.ordinary').forEach((value, i) => {
