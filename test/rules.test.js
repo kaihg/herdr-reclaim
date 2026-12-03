@@ -16,12 +16,13 @@ function load(patch) {
 const shipped = load();
 const searchOnly = load(t => { for (const mix of t.composition) { mix.encounters = 0; mix.searches = 14; } });
 
-function start(content, { seed = 42, specs = ['z1s01', 'z1s03', 'z1s03'], trait = null } = {}) {
+function start(content, { seed = 42, specs = ['z1s01', 'z1s03', 'z1s03'], trait = null, talents } = {}) {
   const rules = createRules(content);
   let state = newState(seed, content.table);
   state.storage = specs.map((sp, i) => ({ id: i + 1, sp, trait, skills: content.table.species[sp].skills.slice(0, 2) }));
   state.carry = state.storage.map(ind => ind.id);
   state.talents.team = Math.max(0, state.carry.length - 1);
+  Object.assign(state.talents, talents);
   state.nextId = state.storage.length + 1;
   state = rules.advance(state, 'depart').state;
   return { rules, state };
@@ -544,7 +545,7 @@ function captureScenario({
   known = true, traitTier = 1, shiny = false, stronger = false,
   hp = 1, maxHp = 1, seed = 0, talent = 0, targets,
 } = {}) {
-  const { rules, state } = start(content, { specs: Array(teamSize).fill(targetSp) });
+  const { rules, state } = start(content, { specs: Array(teamSize).fill(targetSp), talents: { catch: talent } });
   const species = content.table.species[targetSp];
   for (const [i, member] of state.run.team.entries()) {
     member.locked = true;
@@ -557,7 +558,6 @@ function captureScenario({
   state.dex = known
     ? Object.fromEntries(enemies.map(enemy => [enemy.sp, { caught: true, shinySeen: false }]))
     : {};
-  state.talents = { catch: talent };
   state.captureRng = seed;
   const makeUnit = (side, sp, member, unitHp, unitMaxHp, next, extra = {}) => {
     const entry = content.table.species[sp];
@@ -1130,6 +1130,86 @@ test('AC4 接縫 A：購買拒絕寫出貨幣、素材與寶石差額且不扣�
   expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('寶石不足：還差 2');
   expect(purchased.currency).toBe(8100);
   expect(purchased.mats.C).toBe(9);
+});
+
+test('#94 接縫 A：局中買補給扣款與素材，現行局回復不變，下一局才增加', () => {
+  const { rules, state } = start(searchOnly, { talents: { supply: 1 } });
+  state.currency = 2700;
+  state.mats.A = 6;
+  const bought = rules.advance(state, 'buyTalent:supply').state;
+  expect(bought).toMatchObject({ currency: 0, mats: { A: 0 }, talents: { supply: 2 } });
+  const healAfterSearch = s => {
+    const member = s.run.team[0];
+    member.hp = member.maxHp * 0.5;
+    s.run.cur = { kind: 'search', done: table.search.actions.length - 1 };
+    return rules.advance(s, 'beat').state.run.team[0].hp / member.maxHp;
+  };
+  expect(healAfterSearch(bought)).toBeCloseTo(0.8);
+  const camp = rules.advance(bought, 'retreat').state;
+  expect(healAfterSearch(rules.advance(camp, 'depart').state)).toBeCloseTo(0.85);
+});
+
+test.each([
+  [0, 1099, 0, 0, '貨幣不足：還差 1 金'],
+  [1, 8100, 8, 2, '素材不足 C：還差 1'],
+  [1, 8100, 9, 1, '寶石不足：還差 1'],
+  [2, 8100, 9, 2, '天賦已買滿'],
+])('#94 接縫 A：局中拒絕且不扣款（隊伍 %i、金 %i、素材 %i、寶石 %i）', (team, gold, mat, gems, why) => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'], talents: { team } });
+  state.currency = gold;
+  Object.assign(state.mats, { C: mat, R: gems });
+  const result = rules.advance(state, 'buyTalent:team');
+  expect(result.events).toEqual([{ type: 'reject', what: 'buyTalent:team', why }]);
+  expect(result.state).toMatchObject({ currency: gold, mats: { C: mat, R: gems }, talents: { team } });
+});
+
+test('#94 接縫 A：死亡結算後第一個介入可購買，不回溯已開局；下次死亡同拍新局取得補給與戰力', () => {
+  const { rules, state } = start(shipped);
+  const hp = state.run.team[0].maxHp;
+  state.run.gains = 3000;
+  const first = dieAt(rules, state, 0, 2);
+  expect(first.events.find(e => e.outcome === 'death').settled).toBe(2100);
+  const supply = rules.advance(first.state, 'buyTalent:supply').state;
+  const power = rules.advance(supply, 'buyTalent:power').state;
+  expect(power.currency).toBe(50);
+  expect(power.run.scrolls).toBe(table.baseScrolls);
+  expect(power.run.team[0].maxHp).toBe(hp);
+  const next = dieAt(rules, power, 0, 3);
+  expect(next.events.some(e => e.outcome === 'death')).toBe(true);
+  expect(next.state.run.scrolls).toBe(table.baseScrolls + 1);
+  expect(next.state.run.team[0].maxHp).toBeCloseTo(hp * 1.08);
+});
+
+test('#94 接縫 A：局中購買捕捉率與看穿尋常都不改變這場遭遇', () => {
+  for (const [talent, traitTier, event] of [[0, 2, 'captureSuccess'], [1, 1, 'captureAttempt']]) {
+    const { rules, state } = captureScenario({ talent, traitTier, targetSp: 'z1s01', seed: 65 });
+    const node = table.talents.catch[talent];
+    state.currency = node.currency;
+    state.mats.B = node.amount || 0;
+    const bought = rules.advance(state, 'buyTalent:catch').state;
+    expect(bought.talents.catch).toBe(talent + 1);
+    expect(rules.advance(bought, 'beat').events.some(e => e.code === event)).toBe(false);
+  }
+});
+
+test('#94 接縫 A：倉庫擴充不改本局結算，營地可立即配置下一局帶出名單', () => {
+  const { rules, state } = start(shipped, { specs: ['z1s01'] });
+  const capacity = table.capture.maxStorage;
+  state.storage = Array.from({ length: capacity }, (_, i) => ({ ...state.storage[0], id: i + 1 }));
+  state.run.caught = [{ ...state.storage[0], id: capacity + 1 }];
+  state.currency = 2000;
+  const storage = rules.advance(state, 'buyTalent:storage').state;
+  const team = rules.advance(storage, 'buyTalent:team').state;
+  const planned = rules.advance(team, 'setCarry:1,2').state;
+  expect(planned.carry).toEqual([1, 2]);
+  expect(planned.run.team).toHaveLength(1);
+  const camp = rules.advance(planned, 'retreat');
+  expect(camp.events.find(e => e.kind === 'storageFull').count).toBe(1);
+  expect(camp.state.storage).toHaveLength(capacity);
+  const next = rules.advance(camp.state, 'depart').state;
+  expect(next.run.team.map(m => m.id)).toEqual([1, 2]);
+  next.run.caught = state.run.caught;
+  expect(rules.advance(next, 'retreat').state.storage.at(-1).id).toBe(capacity + 1);
 });
 
 test('AC5 接縫 A：天賦效果套用帶出、回城卷、回復、捕捉、倉庫與全隊能力值', () => {

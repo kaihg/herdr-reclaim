@@ -154,6 +154,8 @@ export function createRules({ table, areas }) {
     return values;
   }
 
+  const runTalents = state => state?.run?.talents ?? state?.talents;
+
   function stats(level, sp, trait, gatekeeper = false, state = null) {
     const entity = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     const role = table.roleStat[entity.role];
@@ -168,7 +170,7 @@ export function createRules({ table, areas }) {
     if (fx?.hp) hp *= fx.hp;
     if (fx?.atk) atk *= fx.atk;
     if (fx?.spd) spd *= fx.spd;
-    const purchased = Math.min(table.talents.power.length, Math.max(0, state?.talents?.power || 0));
+    const purchased = Math.min(table.talents.power.length, Math.max(0, runTalents(state)?.power || 0));
     for (const node of table.talents.power.slice(0, purchased)) {
       if (node.effect === 'hp' || node.effect === 'all') hp *= 1 + node.bonus;
       if (node.effect === 'atk' || node.effect === 'all') atk *= 1 + node.bonus;
@@ -193,20 +195,21 @@ export function createRules({ table, areas }) {
     if (!selectedAreas.length) return null;
     const ids = new Set(state.carry);
     const modifiers = Array.isArray(state.modifiers) ? state.modifiers : [];
+    const formation = { talents: { ...state.talents }, modifiers };
     const carried = state.storage.filter(ind => ids.has(ind.id)).slice(0,
-      Math.min(carryLimit(state, modifiers), teamLimit({ modifiers })));
+      Math.min(carryLimit(formation), teamLimit(formation)));
     const team = carried.map(ind => {
-      const st = stats(1, ind.sp, ind.trait, false, state);
+      const st = stats(1, ind.sp, ind.trait, false, formation);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
     const { area, plan, mix } = mixArea(state, 0, selectedAreas);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix, runStart: true });
-    const scrollTalents = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'scroll').length;
+    const scrollTalents = table.talents.supply.slice(0, formation.talents.supply || 0).filter(node => node.effect === 'scroll').length;
     const modifierRate = modifierMultiplier(modifiers, table);
     startHintRun(state, `${zone}:${difficulty}`, events);
     return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
       step: 1, action: 0, gains: 0, materials: { A: 0, B: 0, C: 0, D: 0, R: 0 },
-      complete: false, level: 1, xp: 0, team, plan, cur: null,
+      complete: false, level: 1, xp: 0, team, plan, cur: null, talents: formation.talents,
       scrolls: modifiers.includes('noScroll') ? 0 : table.baseScrolls + scrollTalents,
       supply: 0, caught: [], difficulty, campChanged: false, modifiers: modifiers.slice(), modifierMultiplier: modifierRate.value };
   }
@@ -270,7 +273,6 @@ export function createRules({ table, areas }) {
   function talentCommand(state, input) {
     const match = /^buyTalent:(team|supply|catch|storage|power)$/.exec(input);
     if (!match) return null;
-    if (state.run) return { state, events: [{ type: 'reject', what: input, why: '行進中不能購買天賦；變更只影響下一局' }] };
     const branch = match[1], rank = state.talents?.[branch] || 0;
     const node = table.talents[branch][rank];
     if (!node) return { state, events: [{ type: 'reject', what: input, why: '天賦已買滿' }] };
@@ -285,6 +287,8 @@ export function createRules({ table, areas }) {
       return { state, events: [{ type: 'reject', what: input, why: `寶石不足：還差 ${node.gems - (mats.R || 0)}` }] };
     }
     const next = clone(state);
+    // 舊存檔沒有局初快照；首次成功購買前保留這局原有的效果。
+    if (next.run && !next.run.talents) next.run.talents = { ...next.talents };
     next.mats ||= { A: 0, B: 0, C: 0, D: 0, R: 0 };
     next.currency -= node.currency;
     if (node.material) next.mats[node.material] -= node.amount;
@@ -458,7 +462,7 @@ export function createRules({ table, areas }) {
     }
     for (const member of run.team) {
       if (member.alive) {
-        const regenNodes = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'regen').length;
+        const regenNodes = table.talents.supply.slice(0, runTalents(state)?.supply || 0).filter(node => node.effect === 'regen').length;
         const regen = Math.min(0.4, table.combat.regen + 0.05 * regenNodes);
         member.hp = Math.min(member.maxHp, member.hp + member.maxHp * regen);
       }
@@ -742,7 +746,7 @@ export function createRules({ table, areas }) {
       const known = dex?.caught;
       const stronger = (weakestByRole.get(species.role)?.score ?? Infinity) < speciesScore(unit.sp);
       return canTake || !known || unit.traitTier > 1 || unit.shiny || stronger
-        || (state.talents?.catch >= 2 && unit.traitTier === 1);
+        || (runTalents(state)?.catch >= 2 && unit.traitTier === 1);
     });
     return eligible.sort((a, b) => a.hp - b.hp)[0] || null;
   }
@@ -754,7 +758,7 @@ export function createRules({ table, areas }) {
     target.captureAttempted = true;
     const rarity = table.rarity[table.species[target.sp].rarity];
     const lost = 1 - target.hp / target.maxHp;
-    const catchNodes = table.talents.catch.slice(0, state.talents?.catch || 0);
+    const catchNodes = table.talents.catch.slice(0, runTalents(state)?.catch || 0);
     const bonusCount = catchNodes.filter(node => node.effect === 'catch').length;
     const bonus = table.capture.talentBonus.slice(0, bonusCount).reduce((sum, value) => sum + value, 0);
     const chance = Math.min(table.capture.maxChance, rarity.capture * (table.capture.baseHealthFactor + table.capture.lostHealthFactor * lost) * (1 + bonus));
@@ -820,7 +824,7 @@ export function createRules({ table, areas }) {
 
   function settleCaptures(state, run) {
     const captured = Array.isArray(run.caught) ? run.caught : [];
-    const capacity = table.capture.maxStorage + table.talents.storage.slice(0, state.talents?.storage || 0)
+    const capacity = table.capture.maxStorage + table.talents.storage.slice(0, runTalents(state)?.storage || 0)
       .reduce((sum, node) => sum + node.capacity, 0);
     const room = Math.max(0, capacity - state.storage.length);
     const stored = Math.min(room, captured.length);

@@ -486,7 +486,7 @@ export default class Delve extends View {
         for (const unit of units) {
           const member = unit.side === 'ally' ? run.team[unit.member] : null;
           const markers = [
-            unit.side === 'enemy' && !unit.gatekeeper && (unit.traitTier > 1 || (g.state.talents?.catch || 0) >= 2)
+            unit.side === 'enemy' && !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2)
               ? `特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : '',
             unit.affixes?.length ? `詞綴：${unit.affixes.map(code => text(code)).join('、')}` : '',
           ].filter(Boolean).join('　');

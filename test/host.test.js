@@ -502,6 +502,51 @@ test('AC6 接縫 B：購買天賦透過 nextCommand 字串排隊、下一拍扣�
   await h.close();
 });
 
+test('#94 接縫 B：局中購買排隊，下一拍存永久天賦與舊卷數，重開仍不提前生效', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.currency = 750;
+  await h.depart();
+  expect(h.intervene('buyTalent:supply')).toBe(true);
+  expect(h.pendingIntervention).toBe('buyTalent:supply');
+  expect(h.state.currency).toBe(750);
+  await s.tick();
+  expect(JSON.parse(s.files.get(save)).state).toMatchObject({
+    currency: 50, talents: { supply: 1 }, run: { scrolls: table.baseScrolls },
+  });
+  await h.close();
+  s.restart();
+  const reopened = await s.open();
+  expect(reopened.state.run.scrolls).toBe(table.baseScrolls);
+  expect(reopened.intervene('buyTalent:supply')).toBe(true);
+  await s.tick();
+  expect(reopened.rejection).toMatchObject({ what: 'buyTalent:supply', why: '貨幣不足：還差 2650 金' });
+  expect(reopened.state.currency).toBe(50);
+  await reopened.close();
+});
+
+test('#94 接縫 B：舊局無天賦快照可載入，沿用原回復；購買後仍以購買前數值完成這一步', async () => {
+  const s = sandbox();
+  const rules = createRules(loadContent(structuredClone(searchOnly), theme));
+  const camp = newState(94, searchOnly);
+  camp.currency = 2700;
+  camp.mats.A = 6;
+  camp.talents.supply = 1;
+  const state = rules.advance(camp, 'depart').state;
+  delete state.run.talents;
+  state.run.team[0].hp = state.run.team[0].maxHp / 2;
+  state.run.cur = { kind: 'search', done: table.search.actions.length - 1 };
+  s.files.set(save, JSON.stringify({ state, action: null }));
+  const h = await s.open();
+  expect(h.state.run.scrolls).toBe(table.baseScrolls + 1);
+  expect(h.intervene('buyTalent:supply')).toBe(true);
+  await s.tick();
+  expect(h.state.talents.supply).toBe(2);
+  await s.tick(); // 介入占一拍；下一個行進拍才會完成搜索與回復。
+  const member = h.state.run.team[0];
+  expect(member.hp / member.maxHp).toBeCloseTo(0.8);
+  await h.close();
+});
+
 test('AC7 接縫 B：天賦不足拒絕保留原因四秒後清除且存檔未扣款', async () => {
   const s = sandbox(), h = await s.open();
   expect(h.intervene('buyTalent:team')).toBe(true);
