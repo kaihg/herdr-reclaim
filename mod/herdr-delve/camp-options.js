@@ -6,8 +6,8 @@ export function modifierConflict(selected, proposed, entries) {
   for (const code of proposed) {
     const conflict = proposed.find(other => other !== code && entries[other].group === entries[code].group);
     if (!conflict) continue;
-    if (selected.includes(conflict)) return `要選${modifierLabels[code]}，請先移除${modifierLabels[conflict]}。`;
-    if (selected.includes(code)) return `要選${modifierLabels[conflict]}，請先移除${modifierLabels[code]}。`;
+    const remove = selected.includes(conflict) ? conflict : selected.includes(code) ? code : null;
+    if (remove) return `${modifierLabels[code]}與${modifierLabels[conflict]}不能一起選；請先移除${modifierLabels[remove]}。`;
     return `${modifierLabels[code]}與${modifierLabels[conflict]}不能一起選。`;
   }
   return '';

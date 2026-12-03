@@ -64,6 +64,14 @@ function sceneButton(id, label, activate, t, { primary = false, disabled = false
     .text_color(disabled ? t.muted : primary ? t.solid_foreground : t.foreground)
     .focus(el => el.border_color(t.accent)).cursor_pointer().on_click(activate).child(label);
 }
+const modifierCosts = {
+  noScroll: '下一局不能用回城卷',
+  halfSupply: '下一局回營補給後，夥伴只恢復一半血量',
+  fewerActive: '下一局同時上場的夥伴少一隻',
+  noCapture: '下一局不會嘗試捕捉',
+  soloCarry: '下一局出發時只能帶出一隻',
+};
+
 function campPage(game, narrow, view) {
   const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
   const text = game.content.text;
@@ -74,13 +82,14 @@ function campPage(game, narrow, view) {
     1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
   const storageCapacity = game.content.table.capture.maxStorage + game.content.table.talents.storage
     .slice(0, state.talents?.storage || 0).reduce((sum, node) => sum + node.capacity, 0);
-  const labels = modifierLabels;
-  const modifierSummary = modifiers.length ? modifiers.map(code => labels[code]).join('、') : '未選';
+  const { entries, maxSelected } = game.content.table.modifiers;
+  const modifierSummary = modifiers.length ? modifiers.map(code => modifierLabels[code] ?? code).join('、') : '未選';
   const multiplier = modifierMultiplier(modifiers, game.content.table).text;
-  const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(ladderCells(game.content.table, game.content.areas)[0]);
+  const firstCell = ladderCells(game.content.table, game.content.areas)[0];
+  const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(firstCell);
   const menu = [
     ['next', '改選下一局', '›'],
-    ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · ×${multiplier}` : '通關第一格後開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
+    ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · 結算 ×${multiplier}` : '尚未開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
     ['talents', '天賦樹', !game.readOnly && !game.pendingIntervention && hasBuyableTalent(state, game.content) ? '有可購買的天賦 ›' : '›'],
     ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
@@ -204,25 +213,33 @@ function campPage(game, narrow, view) {
       return out;
     }
     if (section === 'mods') {
-      const out = v_flex().gap(8);
-      out.child(div().text_size(16).child('修飾'));
+      const out = v_flex().min_w(0).gap(8)
+        .child(div().text_size(16).child(`下一局修飾：已選 ${modifiers.length}／${maxSelected}；結算 ×${multiplier}`));
+      if (run) {
+        const cmd = run.pendingRetreat ? 'cancelRetreat' : 'reserveRetreat';
+        out.child(control(cmd, run.pendingRetreat ? '已預約：到下一位守門者前撤退・取消預約' : '預約到下一位守門者前撤退'));
+        if (game.pendingIntervention === cmd) out.child(div().text_color(t.muted).child(pendingInterventionText(cmd)));
+      }
       if (!modifiersUnlocked) {
-        out.child(div().child('通關難度階梯第一格後開放修飾。'));
-        if (receipt?.input.startsWith('setMods:')) response(out, receipt.row, '');
+        const reason = `修飾尚未開放。請先通關「${cellTitle(game, firstCell)}」。`;
+        response(out, receipt?.input.startsWith('setMods:') ? receipt.row : 'mods:locked', '', reason);
+        out.child(link('selectCamp:carry', '前往整備帶出 ›'));
         return out;
       }
-      const selected = new Set(modifiers);
-      for (const [code, label] of Object.entries(labels)) {
-        const row = v_flex().gap(4).p(7).rounded(4).bg(t.surface);
-        const picked = selected.has(code);
+      for (const [code, entry] of Object.entries(entries)) {
+        const label = modifierLabels[code] ?? code;
+        const row = v_flex().min_w(0).gap(4).p(7).rounded(4).bg(t.surface);
+        const picked = modifiers.includes(code);
         const next = picked ? modifiers.filter(m => m !== code) : [...modifiers, code];
-        const reason = picked ? '' : next.length > game.content.table.modifiers.maxSelected ? '修飾已選滿。請先移除一項。' : modifierConflict(modifiers, next, game.content.table.modifiers.entries);
-        row.child(div().child(`${selected.has(code) ? '✓ ' : ''}${label}　×${game.content.table.modifiers.entries[code].multiplier}`));
+        const conflict = picked ? '' : modifierConflict(modifiers, next, entries);
+        const full = next.length > maxSelected ? `已選滿 ${maxSelected} 項。請先移除一項。` : '';
+        const reason = conflict && full ? `已選滿 ${maxSelected} 項。${conflict}` : conflict || full;
+        row.child(div().child(`${picked ? '✓ ' : ''}${label}｜${modifierCosts[code] ?? code}`));
+        row.child(div().text_color(t.muted).child(`結算 ×${entry.multiplier}`));
         row.child(control(`setMods:${next.join(',')}`, picked ? '移除' : '選擇', reason));
         response(row, `setMods:${code}`, picked ? `已選擇${label}` : `已移除${label}`, reason);
         out.child(row);
       }
-      out.child(div().text_color(t.muted).child(`下一局結算倍率　×${multiplier}　（${modifierSummary}）`));
       return out;
     }
 
@@ -273,9 +290,10 @@ function campPage(game, narrow, view) {
     else page.child(preparation()).child(directory);
   } else {
     const right = v_flex().flex_1().min_w(0).gap(10);
-    if (section !== 'carry' && section !== 'storage') right.child(preparation());
+    const sectionFirst = section === 'carry' || section === 'storage' || section === 'mods';
+    if (!sectionFirst) right.child(preparation());
     if (section) right.child(selectedContent());
-    if (section === 'carry' || section === 'storage') right.child(preparation());
+    if (sectionFirst) right.child(preparation());
     page.child(h_flex().items_start().gap(12).child(directory).child(right));
   }
   return page;

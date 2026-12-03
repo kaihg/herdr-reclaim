@@ -767,6 +767,31 @@ test('AC7 接縫 B：天賦不足拒絕保留原因四秒後清除且存檔未�
   await h.close();
 });
 
+test('#106 接縫 B：局中選修飾只改下局；拒絕留在衝突項，移除後可改選', async () => {
+  const s = sandbox(), h = await s.open();
+  h.state.cleared.push(h.state.cell);
+  await h.depart();
+  s.world.agents = [];
+  const at = code => feedbackAt(h, `setMods:${code}`, s.world.time, '已選擇');
+  h.intervene('setMods:noScroll');
+  expect(at('noScroll')).toBe('⏳ 正在選擇修飾…');
+  await s.tick();
+  expect(at('noScroll')).toBe('✓ 已選擇');
+  expect(h.state.run.modifiers).toEqual([]);
+  const before = s.files.get(save);
+  h.intervene('setMods:noScroll,halfSupply');
+  expect(at('halfSupply')).toMatch(/^✕ .*不能一起選；請先移除無回城卷。$/);
+  expect(at('noScroll')).toBe('');
+  await s.tick(); await s.tick(); // 依宿主的正常節拍等候四秒。
+  expect(at('halfSupply')).toBe('');
+  expect(s.files.get(save)).toBe(before);
+  expect(h.intervene('setMods:')).toBe(true); await s.tick();
+  expect(h.intervene('setMods:halfSupply')).toBe(true); await s.tick();
+  expect(h.state.modifiers).toEqual(['halfSupply']);
+  expect(h.state.run.modifiers).toEqual([]);
+  await h.close();
+});
+
 test('AC86 接縫 B：假 herdr 介面以 nextCommand 字串佇列修飾並保留四秒拒絕原因', async () => {
   const s = sandbox(), h = await s.open();
   expect(h.intervene('setMods:noScroll')).toBe(true);
