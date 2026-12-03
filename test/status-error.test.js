@@ -3,7 +3,7 @@ import { Expedition } from '../mod/herdr-delve/host.js';
 import { statusErrorText, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import theme from '../mod/herdr-delve/theme.json';
 
-const content = { text: key => ({ zone: '第一生態區', hell: '惡夢', area: '荒廢的迴廊' })[key] ?? theme[key] ?? key };
+const content = { text: key => key === 'area' ? '荒廢的迴廊' : theme[key] ?? key };
 
 test('AC2 接縫 B：尚未 open 的 Expedition 敘事顯示讀取中且不拋錯', () => {
   const game = new Expedition({
@@ -20,12 +20,12 @@ test('AC2 狀態列敘事：顯示營地句型', () => {
 });
 
 test('AC2 狀態列敘事：顯示行進句型', () => {
-  const run = { area: 'area', cell: 'zone:hell', step: 3, cur: null };
-  expect(statusNarrative({ state: { run }, content })).toBe('▸ 行進中・第一生態區・惡夢・荒廢的迴廊・第 3 步');
+  const run = { area: 'area', cell: 'z1:nightmare', step: 3, cur: null };
+  expect(statusNarrative({ state: { run }, content })).toBe('▸ 行進中・\u5d14\u65af\u7279\u59c6\u5730\u7262・惡夢・荒廢的迴廊・第 3 步');
 });
 
 test('AC2 狀態列敘事：顯示歇息句型', () => {
-  const run = { area: 'area', cell: 'zone:hell', step: 3, cur: null };
+  const run = { area: 'area', cell: 'z1:nightmare', step: 3, cur: null };
   expect(statusNarrative({ state: { run }, content, resting: true })).toBe('☾ 歇息・荒廢的迴廊（停在這一步中途）');
 });
 

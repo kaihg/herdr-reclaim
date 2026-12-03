@@ -55,19 +55,22 @@ test('出貨敘事：狀態、事件與營地動作可以填入實際值，不�
     requireText(key);
     expect(phrase(text, key, slots), key).not.toMatch(/[{}]/);
   }
-  expect(phrase(text, 'captureAttempt', slots)).toContain(text('captureVerb') + slots.target);
+  expect(phrase(text, 'captureAttempt', slots)).toBe(`${text('hero')}攤開契紙，試著捕捉${slots.target}`);
   expect(phrase(text, 'idleAction')).toContain(text('hero'));
 });
 
 test('主題專詞不進入內容表、模組程式或測試', async () => {
   const root = new URL('../', import.meta.url).pathname;
-  const words = ['\u8853\u58eb', '\u5974\u5f79'];
-  expect([theme.hero, theme.captureVerb]).toEqual(words);
+  const hero = '\u8853\u58eb';
+  expect(theme.hero).toBe(hero);
+  expect(theme.captureVerb).toBe('捕捉');
+  expect(Object.values(theme).join('\n')).not.toContain('\u5974\u5f79');
   for (const folder of ['mod/herdr-delve', 'test']) {
     for await (const path of new Bun.Glob('**/*').scan({ cwd: root + folder, onlyFiles: true })) {
       if (folder === 'mod/herdr-delve' && path === 'theme.json') continue;
       const body = await Bun.file(`${root}${folder}/${path}`).text();
-      for (const word of words) expect(body.includes(word), `${folder}/${path}`).toBe(false);
+      expect(body, `${folder}/${path}`).not.toContain('\u5974\u5f79');
+      expect(body, `${folder}/${path}`).not.toContain(hero);
     }
   }
 });

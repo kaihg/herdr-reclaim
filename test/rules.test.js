@@ -1623,7 +1623,7 @@ test('AC94 接縫 A：第十局重刷紀錄文字包含局數與格子主題名'
   expect(state.farm).toMatchObject({ count: 10, on: true });
   expect(tenth.events.filter(event => event.kind === 'hint' && event.hint === 'farm')).toHaveLength(1);
   const hint = tenth.events.find(event => event.kind === 'hint' && event.hint === 'farm');
-  expect(hintRecordText(shipped, hint)).toBe('連續 10 局重刷 第一生態區・普通');
+  expect(hintRecordText(shipped, hint)).toBe(`連續 10 局重刷 ${shipped.text('z1')}・普通`);
   expect(state.run.cell).toBe('z1:normal');
   expect(state.cell).toBe('z1:normal');
   state = rules.advance(state, 'retreat').state;
