@@ -12,7 +12,8 @@ import { statusLine } from './status.js';
 import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from './status-message.js';
 import { currentAlly, healthText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
-import { journalCommand, journalLink, renderJournal } from './journal-view.js';
+import { journalCommand } from './journal-reading.js';
+import { journalLink, renderJournal } from './journal-view.js';
 import { phrase } from './theme-text.js';
 import { props as modProps } from 'herdr';
 

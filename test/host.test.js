@@ -10,6 +10,7 @@ import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-i
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { campPageCommand, campPreparation, campView, individualDetails, requestBatchRelease } from '../mod/herdr-delve/camp-view.js';
 import { materialNeeds } from '../mod/herdr-delve/talent-view.js';
+import { journalCommand, summaryCounts } from '../mod/herdr-delve/journal-reading.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -730,6 +731,30 @@ test('#94 接縫 B：局中購買排隊，下一拍存永久天賦與舊卷數�
   expect(reopened.rejection).toMatchObject({ what: 'buyTalent:supply', why: '還差 2,650 貨幣。' });
   expect(reopened.state.currency).toBe(50);
   await reopened.close();
+});
+
+test('#108 接縫 B：未入庫不必展開，零值可查；切頁不寫入或洩漏前頁詳情', async () => {
+  const s = sandbox(), game = await s.open(), view = { game };
+  await game.depart();
+  game.intervene('retreat'); await s.tick();
+  const summary = game.state.summaries.at(-1);
+  const before = s.files.get(save), writes = s.world.writes.length;
+  journalCommand(view, 'openJournal');
+  expect(summaryCounts(summary, false)).toEqual([]);
+  journalCommand(view, 'journalDetail:0');
+  expect(view.journal.detail).toBe('0');
+  expect(summaryCounts(summary, true)).toEqual(['首次捕捉 0 種', '入庫 0 隻', '未入庫 0 隻']);
+  expect(summaryCounts({ ...summary, missed: 2, firstCaught: 1 }, false)).toEqual(['首次捕捉 1 種', '未入庫 2 隻']);
+  journalCommand(view, 'journalSection:dex');
+  expect(view.journal.detail).toBeNull();
+  journalCommand(view, 'journalDetail:z1s01');
+  journalCommand(view, 'closeJournal');
+  journalCommand(view, 'openJournal');
+  expect(view.journal).toMatchObject({ section: 'dex', detail: 'z1s01' });
+  journalCommand(view, 'journalDetail:z1s01');
+  expect(view.journal.detail).toBeNull();
+  expect(s.world.writes.length).toBe(writes);
+  expect(s.files.get(save)).toBe(before);
 });
 
 test('#107 接縫 B：素材按目前節點分列，不拿未結算素材購買；展開不寫檔', async () => {

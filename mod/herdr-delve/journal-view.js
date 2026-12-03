@@ -2,38 +2,10 @@ import { div } from 'gpui-kit';
 import { journalZones, loreCode, zoneComplete } from './journal.js';
 import { recordWindows } from './record-window.js';
 
-const sections = { summaries: '局摘要', dex: '圖鑑', pages: '殘頁' };
+import { sections, summaryCounts } from './journal-reading.js';
 const outcomes = { retreat: '撤退', death: '死亡', clear: '通關' };
 const pageSize = 12;
 
-export function journalCommand(view, cmd) {
-  if (cmd === 'closeJournal' || cmd === 'openCamp' || cmd === 'showScene') {
-    view.journal = null;
-    if (cmd === 'showScene') {
-      view.campPage = false;
-      view.sceneScroll.scroll_to_item(0);
-      return true;
-    }
-    return cmd === 'closeJournal';
-  }
-  if (cmd === 'openJournal' || cmd === 'openRecords') {
-    view.campPage = false;
-    view.journal = view[cmd] ??= { section: cmd === 'openJournal' ? 'summaries' : 'records', offset: 0,
-      period: view.game.state?.run ? 'current' : 'previous', detail: null };
-    return true;
-  }
-  const j = view.journal;
-  if (!j || typeof cmd !== 'string') return false;
-  const [action, value] = cmd.split(':');
-  if (action === 'journalSection' && Object.hasOwn(sections, value)) j.section = value;
-  else if (action === 'recordRun' && ['current', 'previous'].includes(value)) j.period = value;
-  else if (action === 'journalDetail') { j.detail = j.detail === value ? null : value; return true; }
-  else if (action === 'journalOffset' && /^\d+$/.test(value)) { j.offset = Number(value); return true; }
-  else return false;
-  j.detail = null;
-  j.offset = 0;
-  return true;
-}
 
 export function journalLink(command, label, dispatch, t, selected = false) {
   return div().id(command).self_start().px(8).py(4).rounded(4).bg(selected ? t.accent : t.surface)
@@ -47,13 +19,19 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
   const row = () => div().flex().flex_wrap().gap(6);
   const link = (cmd, title, selected) => journalLink(cmd, title, dispatch, t, selected);
   const line = value => page.child(div().child(value));
+  const prose = value => div().min_w(0).w_full().max_w(620).flex_none().whitespace_normal().child(value);
+  const units = values => {
+    const group = row();
+    for (const value of values) group.child(div().flex_none().whitespace_nowrap().child(value));
+    return group;
+  };
   page.child(row().child(div().text_size(20).child(fullLog ? '全部紀錄' : '旅誌'))
-    .child(link('closeJournal', '‹ 主畫面')));
+    .child(link('closeJournal', fullLog ? '‹ 主畫面' : '‹ 回到冒險')));
   const tabs = row();
   if (fullLog) {
     for (const [key, title] of [['current', '本局'], ['previous', '上一局']]) tabs.child(link(`recordRun:${key}`, title, j.period === key));
   } else {
-    for (const [key, title] of Object.entries(sections)) tabs.child(link(`journalSection:${key}`, title, j.section === key));
+    for (const [key, title] of Object.entries(sections)) tabs.child(link(`journalSection:${key}`, j.section === key ? `${title} ✓` : title, j.section === key));
   }
   page.child(tabs);
   function range(count) {
@@ -80,10 +58,22 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
     const [offset, end] = range(summaries.length);
     for (let n = offset; n < end; n++) {
       const i = summaries.length - n - 1, s = summaries[i];
-      line(`第 ${i + 1} 局　${cellTitle(game, s.cell)}・${outcomes[s.outcome]}　止步：${s.gatekeeper ? text(s.gatekeeper) : '—'}`);
-      line(`結算貨幣 ${s.currency}　素材 ${s.materialCount} 件　入庫 ${s.stored} 隻　未入庫 ${s.missed} 隻　首次捕捉 ${s.firstCaught} 種`);
-      page.child(link(`journalDetail:${i}`, j.detail === String(i) ? '收合素材明細' : '素材明細 ›'));
-      if (j.detail === String(i)) line(Object.entries(s.materials).filter(([, n]) => n).map(([key, n]) => `${text(key)} ×${n}`).join('、') || '沒有素材');
+      const expanded = j.detail === String(i);
+      const card = div().flex().flex_col().flex_none().gap(4).py(6)
+        .child(div().text_size(17).child(`${outcomes[s.outcome]}｜${cellTitle(game, s.cell)}`))
+        .child(units([`結算 ${s.currency} 貨幣、`, `素材 ${s.materialCount} 件`]));
+      if (s.outcome === 'death' && Object.hasOwn(table.gatekeepers, s.gatekeeper))
+        card.child(div().child(`止步：${text(s.gatekeeper)}`));
+      const highlights = summaryCounts(s, false);
+      if (highlights.length) card.child(units(highlights));
+      card.child(link(`journalDetail:${i}`, `第 ${i + 1} 局・${expanded ? '收合明細' : '查看明細 ›'}`));
+      if (expanded) {
+        const zeros = summaryCounts(s, true);
+        if (zeros.length) card.child(units(zeros));
+        const materials = Object.entries(s.materials).filter(([, n]) => n).map(([key, n]) => `${text(key)} ×${n}`);
+        card.child(materials.length ? units(materials) : div().child('沒有素材'));
+      }
+      page.child(card);
     }
   } else if (j.section === 'dex') {
     const dex = state.dex || {};
@@ -92,11 +82,14 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
       for (const code of entries) {
         const e = dex[code] || {}, gate = !!table.gatekeepers[code];
         const seen = e.seen || e.caught || e.beaten;
-        page.child(link(`journalDetail:${code}`, `${text(code)}　${seen ? '見過' : '未見過'}・${gate ? e.beaten ? '打倒過' : '未打倒' : e.caught ? '捕捉過' : '未捕捉'} ›`));
+        const status = gate ? `守門者・${e.beaten ? '打倒過' : seen ? '見過，未打倒' : '未見過，未打倒'}`
+          : e.caught ? '捕捉過' : seen ? '見過，未捕捉' : '未見過';
+        page.child(link(`journalDetail:${code}`, `${text(code)}｜${status} ${j.detail === code ? '⌄' : '›'}`));
         if (j.detail !== code) continue;
         const unlocked = e.lore ?? (seen ? 1 : 0);
-        line(`熟悉度 ${e.familiarity ?? (seen ? 1 : 0)}　記載 ${unlocked}/3${gate ? '' : e.shinySeen ? '　見過異色' : '　未見過異色'}`);
         if (!seen) line('遇見牠後，會寫下第一段記載。');
+        for (let part = 1; part <= unlocked; part++) page.child(prose(text(loreCode(code, part))));
+        line(`熟悉度 ${e.familiarity ?? (seen ? 1 : 0)}　記載 ${unlocked}/3${gate ? '' : e.shinySeen ? '　見過異色' : '　未見過異色'}`);
         if (seen) {
           const entry = gate ? table.gatekeepers[code] : table.species[code];
           line(`${text(`type:${entry.type}`)}・${gate ? '固定技能' : '候選技能'}：${entry.skills.map(skill => text(`skill:${skill}`)).join('、')}`);
@@ -105,13 +98,17 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
             if (traits.size) line(`倉庫：${[...traits].join('、')}`);
           }
         }
-        for (let part = 1; part <= unlocked; part++) line(text(loreCode(code, part)));
       }
     }
   } else {
     const pages = state.pages || [];
     if (!pages.length) line('首次打倒守門者等里程碑會留下殘頁。');
-    for (const code of pages) line(text(code));
+    for (const code of pages) {
+      const story = text(code);
+      const end = story.startsWith('〈') ? story.indexOf('〉') : -1;
+      if (end !== -1) page.child(div().mt(8).text_size(17).child(story.slice(0, end + 1)));
+      page.child(prose(end === -1 ? story : story.slice(end + 1).trimStart()));
+    }
     line('主題包權利聲明：請見模組目錄的 THEME-NOTICE。');
   }
   return page;
