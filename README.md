@@ -6,9 +6,9 @@ herdr 裡的文字放置遊戲。有 agent 工作時，主角帶著夥伴冒險�
 
 ## Install｜安裝
 
-**安裝前先看：**mod 讀取 herdr 回報的 agent 工作狀態、終端與子終端的關係、機器連線狀態、pane 和 tab 資訊；不讀終端輸出、對話或專案檔案，也不連網。計時與模擬在 herdr 視窗內執行。它讀取隨附的內容表與主題包，以 `mkdir -p` 建立 `data/herdr-delve/`，在裡面讀寫存檔、備份與紀錄；透過 `herdr-app do` 開啟或選取遊戲 tab、傳送遊戲指令。沒有外部 hook 或常駐程序，不綁預設快捷鍵，不碰 `keys.json`。
+**安裝前先看：**mod 讀取 herdr 回報的 agent 工作狀態、終端與子終端的關係、機器連線狀態、pane 和 tab 資訊；不讀終端輸出、對話或專案檔案，也不連網。計時與模擬在 herdr 視窗內執行。mod 讀取隨附的內容表與主題包，並在 `data/herdr-delve/` 讀寫存檔、備份與紀錄。**mod 執行時**只呼叫兩種外部指令：`mkdir -p` 建立存檔資料夾，`herdr-app do` 開啟或選取遊戲 tab、傳送遊戲指令。沒有外部 hook 或常駐程序，不綁預設快捷鍵，不碰 `keys.json`。
 
-1. 在 herdr 顯示想放狀態列的 layout。請你的 agent：「依 herdr 的 add 流程和 [RECIPE.md](RECIPE.md) 安裝 [herdr-delve](https://github.com/kaihg/herdr-reclaim)，只放進現在這份 layout。」安裝會改這份 layout；若是內建版，要先取得你的同意才建立並切到個人副本。
+1. 在 herdr 顯示想放狀態列的 layout。請你的 agent：「依 herdr 的 add 流程和 [RECIPE.md](RECIPE.md) 安裝 [herdr-delve](https://github.com/kaihg/herdr-reclaim)，只放進現在這份 layout。」**安裝時**由 agent 複製 mod 檔案，並修改目標 layout 的 JSON；若是內建版，要先取得你的同意才建立並切到個人副本。
 2. 在已開啟的 space 點狀態列文字，或在指令面板選「主角冒險：遊戲 tab」。第一次會停在營地，按「出發」。要調整下一局，選「主角冒險：營地頁」。
 
 終端也能開啟這兩個入口：
@@ -35,7 +35,7 @@ herdr 會重新載入 mod。開啟遊戲 tab 確認進度接續。
 ## Remove｜移除
 
 1. 從安裝過的 layout 移除 `herdr-delve` 狀態列。若為它包了一層 row，把原 tab 列連同原尺寸放回原位；若是浮動 block，只移除該筆 `floating` 項目。**保留個人 layout**，包括安裝時 clone 的副本。
-2. 關閉所有「主角冒險」遊戲 tab，再刪除 app home 裡的 `mods/herdr-delve/`。
+2. 關閉所有「主角冒險」遊戲 tab，再刪除 app home 裡的 `mods/herdr-delve/`。若用 CLI，先用 `herdr-app ls` 找到各遊戲 tab 的 `id`，確認不是工作 tab，再逐一執行 `herdr-app do tab.close --id "$tab_id"`（`tab_id` 填入該遊戲 tab 的 `id`）。
 3. **預設保留 `data/herdr-delve/`**，日後重裝即可接續。只有確定不要進度時，才另行手動刪除這個資料夾。
 
 ## Watch out｜什麼時候會歇息

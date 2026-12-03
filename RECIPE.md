@@ -14,11 +14,18 @@
 
 ## Built from｜agent 安裝步驟
 
-1. **寫入前**讀這份 recipe、隨附 mod 及本機 herdr 的 add 說明。向使用者說明 [README 的安裝影響](README.md#install安裝)：讀取 herdr 的活動與視窗資訊、自己的內容與存檔；只執行 `mkdir -p` 和 `herdr-app do`，不讀專案、不連網。安裝會修改一份 layout。
-2. 以 `herdr-app status` 的 `layout` 固定本次目標；以下路徑皆相對於 `${HERDR_APP_HOME:-$HOME/.config/herdr-app}`。讀 `layouts/<原名>.json`，以宿主的 `installed.json` 中 `layout:<原名>` 判斷是否內建。**只裝到當下顯示的這一份**；不要遍歷修改其他 layout。若已裝本 mod，改走 README 的 Update；遇到無關的同名資料夾先停，不覆蓋、不自行改名。
+1. **寫入前**讀這份 recipe、隨附 mod、`herdr-app --skill` 的輸出，以及 app home 的 `AGENTS.md`（`$app_home/AGENTS.md`，`app_home` 見下一步）中「Layouts and mods other people made」的安裝流程。向使用者說明 [README 的安裝影響](README.md#install安裝)：mod 執行時讀取 herdr 的活動與視窗資訊、自己的內容與存檔；只執行 `mkdir -p` 和 `herdr-app do`，不讀專案、不連網。安裝 agent 則會複製 mod 檔案並修改一份 layout JSON。
+2. 首次安裝先取得 app home 與目前顯示的 layout 名稱：
+
+   ```sh
+   app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+   name=$(herdr-app status | jq -er '.layout | strings | select(length > 0)')
+   ```
+
+   若沒取得名稱就停止。以下路徑皆相對於 `$app_home`。讀取 `layouts/$name.json`；若宿主的 `installed.json` 含有 `layout:<原名>` 鍵，這就是內建 layout。**只裝到當下顯示的這一份**；不要遍歷修改其他 layout。若已裝本 mod，改走 README 的 Update；遇到無關的同名資料夾先停，不覆蓋、不自行改名。
 3. 個人 layout 直接沿用。**內建 layout 要先問**：「是否要建立並切到 `<原名>-delve`？副本不會跟著內建版更新。」拒絕就停止，不寫檔。同意才執行 `herdr-app do layout.clone --name "$name" --as "${name}-delve"`（`name` 是步驟 2 取得的原名）。若同名副本已存在，停止，不覆蓋或自動切換。再用 `status` 確認顯示的是指定目標，若使用者已切換就停止。
 4. 將 repo 的 `mod/herdr-delve/` 複製成 app home 的 `mods/herdr-delve/`，包含 `mod.json`、內容表、主題包及 `THEME-NOTICE`。不用複製 repo 根目錄的說明或預覽，不裝 layout、hook、快捷鍵或外部程序。`place` 保持 `none`。
-5. 保留目標 layout 原檔的備份。依下列分支局部修改；`content.mod` 才是 mod 名，不靠節點 `id` 猜用途。狀態列的 `content` 一律是 `{"mod":"herdr-delve","props":{"part":"status"}}`；無此 prop 的遊戲 tab 則顯示完整遊戲。確認可見位置若已有狀態列，就沿用，不重複加。
+5. 編輯前，把目標 layout 的 JSON 備份到 `$app_home/backups/`（若不存在先建立），檔名用 `<目標 layout 名稱>-before-delve-<時間戳記>.json`；若剛才建立了副本，備份的是副本。**不要把備份放進 `layouts/`**，否則會多出一份可選的 layout。依下列分支局部修改；`content.mod` 才是 mod 名，不靠節點 `id` 猜用途。狀態列的 `content` 一律是 `{"mod":"herdr-delve","props":{"part":"status"}}`；無此 prop 的遊戲 tab 則顯示完整遊戲。確認可見位置若已有狀態列，就沿用，不重複加。
    - **有 `content.mod == "tabs"` 的 block：**在原位置包成 row，左子節點是原 tabs block（保留原 id、props 與外觀），右子節點是狀態列 block（`size: {"px":440}`）。把 tabs 原先從父節點取得的尺寸留在新 row 上，左側改 `size: {"weight":1}`。新增的 id 不可和現有 id 衝突；維持原本的可見性與 stack 選取關係。多條 tab 列只選目前顯示的一條；無法判斷哪條時先問，不全加。結構見 [可載入的最小範例](mod/herdr-delve/recipes/statusbar-example.json)，**不要把範例整份覆蓋原 layout**。
    - **沒有 tabs block：**在根節點的 `floating` 陣列追加下列一項；沒有陣列才建立，保留其餘浮動項目。id 若已被使用就換未使用的 id。這是隨內容決定寬度的浮動 block，不是 440 px 的 row，也不需 `peek`。
 
