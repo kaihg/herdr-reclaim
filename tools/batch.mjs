@@ -1,5 +1,9 @@
 // bun tools/batch.mjs [人數=30] [行進小時=120] [light|absent|farmer]
-// OVR='{"gatekeeper":{"hp":3.5}}' 暫時覆寫內容表。stdout 為 JSON、耗時寫到 stderr。
+// 三種策略：light 每局末整理營地，absent 完全不介入，farmer 卡關退一格重刷五局。
+// 基準：env -u OVR bun tools/batch.mjs 60 150 light > baseline.json（stdout 報表、stderr 耗時）。
+// 單因子：OVR='{"difficulty":{"fixed":{"0":{"atk":0.544}}}}' bun tools/batch.mjs 20 40 light
+// 以索引物件只改普通層攻擊，不取代整個 fixed 陣列；覆寫只在本次執行有效。
+// 比較時固定人數、時數與策略。clearRate＝通關局／已結束局；firstClear 只統計首通者，與 players 一起看。
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { beatsPerHour, play, policies, simulation } from './simulation.mjs';
