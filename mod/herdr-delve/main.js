@@ -343,7 +343,7 @@ export default class Delve extends View {
     cx.spawn(async task => {
       await this.game.open((ms, tick) => task.timer.every(ms, async timer => {
         const changed = await tick();
-        if (changed && !this.game.closed && (this.part === 'status' || appWindow()?.visible)) timer.notify();
+        if (changed && !this.game.closed) timer.notify();
       }));
       if (!this.game.closed) task.notify();
     });
