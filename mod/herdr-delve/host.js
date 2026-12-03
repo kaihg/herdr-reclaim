@@ -372,6 +372,9 @@ export class Expedition {
         if (changed || this.runtime.error) this.syncRuntime();
         return changed;
       }
+      // A different copy may have queued departure while this owner was idle.
+      // Consume its view revision even when there is no simulation step to publish.
+      this.runtimeVersion = this.runtime.version;
       if (this.rejection && this.rejection.until <= this.api.now()) {
         this.runtime.rejection = null;
         this.publishRuntime();

@@ -142,7 +142,7 @@ test('#103 接縫 B：多人帶出移除、購買升階及放生後，回饋仍�
   }
   const before = JSON.stringify(h.state);
   h.intervene('release:2'); await s.tick();
-  expect(at('release:2')).toBe('✕ 這隻已選為下局帶出，不能放生。');
+  expect(at('release:2')).toBe('✕ 這隻已選為下一局帶出，不能放生。');
   expect(JSON.stringify(h.state)).toBe(before); await s.tick(4000);
   expect(at('release:2')).toBe('');
   expect(JSON.parse(s.files.get(save)).state).toEqual(JSON.parse(before));
@@ -594,6 +594,28 @@ test('歇息時撤退仍由佇列受理；出發保留到下一次行進拍才�
   expect(h.state.run).toBeNull();
   expect(h.state.currency).toBe(0);
   expect(h.pendingIntervention).toBeNull();
+});
+
+test('#110 接縫 B：另一頁按出發後，沒有工作時狀態列也會更新一次，不提前出發', async () => {
+  const s = sandbox(), status = await s.open();
+  const page = new Expedition(s.api);
+  await page.open(() => {});
+  s.world.agents = [];
+  let displayed = statusNarrative(status);
+  const repaint = async () => {
+    s.world.time += s.world.interval;
+    if (await status.tick()) displayed = statusNarrative(status);
+  };
+  expect(page.intervene('depart')).toBe(true);
+  await repaint();
+  expect(displayed).toBe('準備出發，等工作開始');
+  s.world.time += s.world.interval;
+  expect(await status.tick()).toBe(false);
+  expect(status.state.run).toBeNull();
+  s.world.agents = [root];
+  await repaint();
+  expect(status.state.run).not.toBeNull();
+  expect(displayed).not.toBe('準備出發，等工作開始');
 });
 
 test('不同 copy 的介入進入共享佇列，只有推進器在下一拍套用', async () => {

@@ -1,5 +1,6 @@
 import { pageTitle, phrase } from './theme-text.js';
 import { hintRecordText } from './hint-message.js';
+import { amountText } from './camp-options.js';
 
 export function cellTitle(game, cell) {
   const split = cell.lastIndexOf(':');
@@ -49,15 +50,16 @@ export function recordText(game, event) {
     }
     case 'search': {
       const materials = event.materials?.length ? `，找到${event.materials.map(text).join('、')}` : '';
-      return stepResult(phrase(text, 'searchResult', { step: event.step, amount: event.amount, materials }));
+      return stepResult(phrase(text, 'searchResult', { step: event.step, amount: amountText(event.amount), materials }));
     }
     case 'supply': return `${outcomeTitle(game, event)}；補給後重試${text(event.area)}第 ${event.step} 步`;
     case 'flee': return stepResult(phrase(text, 'flee', { area: text(event.area), step: event.step }));
     case 'end': {
       const title = outcomeTitle(game, event);
-      const lines = [title ? `${title}，結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）`
-        : phrase(text, 'retreatRecord', { amount: event.settled })];
-      for (const [code, amount] of Object.entries(event.settledMaterials || {})) if (amount) lines.push(`${text(code)} ${amount}`);
+      const amount = amountText(event.settled);
+      const lines = [title ? `${title}，結算貨幣 ${amount}（${Math.round(event.rate * 100)}%）`
+        : phrase(text, 'retreatRecord', { amount })];
+      for (const [code, amount] of Object.entries(event.settledMaterials || {})) if (amount) lines.push(`${text(code)} ${amountText(amount)}`);
       if (event.catches) lines.push(`捕捉入庫 ${event.catches} 隻`);
       if (event.storageMissed) lines.push(`未入庫 ${event.storageMissed} 隻`);
       // Older end rows did not distinguish a new unlock from an already open cell.

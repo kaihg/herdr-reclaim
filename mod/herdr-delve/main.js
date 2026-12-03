@@ -41,6 +41,8 @@ function hp(unit) {
   return `血量 ${remaining}／${Math.round(unit.maxHp)}`;
 }
 
+const traitTiers = ['尋常', '出眾', '卓越'];
+
 function actionText(game) {
   const action = game.action;
   if (!action) return phrase(game.content.text, 'idleAction');
@@ -96,7 +98,7 @@ function campPage(game, narrow, view) {
   const heading = inside ? `營地 › ${menu.find(row => row[0] === section)[1]}` : '營地';
   page.child(v_flex().gap(2)
     .child(div().text_size(20).child(heading))
-    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 返回冒險')));
+    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 回到冒險')));
   if (game.readOnly || game.pendingIntervention === 'depart') page.child(div().text_color(t.muted).child(gameScene(game)));
   else if (run) page.child(div().child('這一局照常前進；以下只影響下一局'));
   const now = Date.now(), receipt = game.runtime.campReceipt;
@@ -148,7 +150,7 @@ function campPage(game, narrow, view) {
           const ids = picked ? state.carry.filter(id => id !== individual.id) : [...state.carry, individual.id];
           actions.child(control(`setCarry:${ids.join(',')}`, picked ? '移出帶出' : '加入帶出', reason));
           finishActions();
-          response(row, `setCarry:${individual.id}`, picked ? '已選為下局帶出' : '已移出帶出', reason);
+          response(row, `setCarry:${individual.id}`, picked ? '已選為下一局帶出' : '已移出帶出', reason);
         } else {
           const keep = `keep:${individual.id}`, release = `release:${individual.id}`;
           actions.child(control(keep, individual.keep ? '取消留著' : '留著'));
@@ -395,7 +397,7 @@ export default class Delve extends View {
       if (this.errorDetails) page.child(div().child(error));
       if (g.error || g.writeError) return page;
     }
-    if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在翻開冒險紀錄…'));
+    if (!g.state || !g.content) return page.child(div().child('正在翻開冒險紀錄…'));
     const rejection = g.rejection;
     if (rejection && this.rejectionTimer !== rejection) {
       this.rejectionTimer = rejection;
@@ -480,7 +482,10 @@ export default class Delve extends View {
     let slots = moment.pinned ? 3 : 4, start = g.records.length;
     while (start && slots) if (g.records[--start] !== moment.pinned) slots--;
     for (let i = start; i < g.records.length; i++) {
-      if (g.records[i] !== moment.pinned) records.child(div().child(recordText(g, g.records[i])));
+      const event = g.records[i];
+      if (event === moment.pinned) continue;
+      // The full recovery record retains the diagnostic file path.
+      records.child(div().child(event.kind === 'recovery' ? event.message.split('：', 1)[0] : recordText(g, event)));
     }
     records.child(row().child(journalLink('openJournal', '旅誌 ›', dispatchCommand, t))
       .child(journalLink('openRecords', '全部紀錄 ›', dispatchCommand, t)));
@@ -503,7 +508,7 @@ export default class Delve extends View {
       for (const unit of run.cur?.units || []) {
         if (unit.side !== 'enemy') continue;
         const showTier = !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2);
-        detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${showTier ? `　特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : ''}`);
+        detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${showTier ? `　${traitTiers[(unit.traitTier || 1) - 1]}特質${unit.shiny ? ' ✨ 異色' : ''}` : ''}`);
       }
       page.child(div().child(`這一局找到的貨幣　${amountText(run.gains)}`))
         .child(note(`本局素材（尚未結算）　${Object.entries(run.materials || {}).filter(([, n]) => n).map(([code, n]) => `${text(code)} ${amountText(n)}`).join('　') || '尚無'}`))

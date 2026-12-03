@@ -3,6 +3,7 @@ import { journalZones, loreCode, zoneComplete } from './journal.js';
 import { recordWindows } from './record-window.js';
 import { importantRecord, recordText } from './scene-results.js';
 import { pageTitle } from './theme-text.js';
+import { amountText } from './camp-options.js';
 
 import { sections, summaryCounts } from './journal-reading.js';
 const outcomes = { retreat: '撤退', death: '死亡', clear: '通關' };
@@ -79,7 +80,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle) {
       const expanded = j.detail === String(i);
       const card = div().flex().flex_col().flex_none().gap(4).py(6)
         .child(div().text_size(17).child(`${outcomes[s.outcome]}｜${cellTitle(game, s.cell)}`))
-        .child(units([`結算 ${s.currency} 貨幣、`, `素材 ${s.materialCount} 件`]));
+        .child(units([`結算 ${amountText(s.currency)} 貨幣、`, `素材 ${amountText(s.materialCount)} 件`]));
       if (s.outcome === 'death' && Object.hasOwn(table.gatekeepers, s.gatekeeper))
         card.child(div().child(`止步：${text(s.gatekeeper)}`));
       const highlights = summaryCounts(s, false);
@@ -88,7 +89,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle) {
       if (expanded) {
         const zeros = summaryCounts(s, true);
         if (zeros.length) card.child(units(zeros));
-        const materials = Object.entries(s.materials).filter(([, n]) => n).map(([key, n]) => `${text(key)} ×${n}`);
+        const materials = Object.entries(s.materials).filter(([, n]) => n).map(([key, n]) => `${text(key)} ×${amountText(n)}`);
         card.child(materials.length ? units(materials) : div().child('沒有素材'));
       }
       page.child(card);

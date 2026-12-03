@@ -1082,7 +1082,7 @@ test('接縫 A：帶出個體不可放生，出發從隊伍一級起算且局末
   state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
   const rejected = rules.advance(state, 'release:1');
   expect(rejected.state).toBe(state);
-  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: '這隻已選為下局帶出，不能放生。' });
+  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: '這隻已選為下一局帶出，不能放生。' });
   const departed = rules.advance(state, 'depart').state;
   expect(departed.run.team).toHaveLength(1);
   expect(departed.run.level).toBe(1);

@@ -1,6 +1,6 @@
 export const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
 export const lastCarry = '至少留一隻。先加入另一隻，再移出這隻。';
-export const carriedRelease = '這隻已選為下局帶出，不能放生。';
+export const carriedRelease = '這隻已選為下一局帶出，不能放生。';
 
 export function modifierConflict(selected, proposed, entries) {
   for (const code of proposed) {
@@ -21,10 +21,10 @@ export function talentCostReason(state, node, text) {
   if (currency > 0) return `還差 ${amountText(currency)} 貨幣。`;
   if (node.material) {
     const missing = node.amount - (state.mats?.[node.material] || 0);
-    if (missing > 0) return `還差 ${missing} ${text(node.material)}。`;
+    if (missing > 0) return `還差 ${amountText(missing)} ${text(node.material)}。`;
   }
   const gems = node.gems - (state.mats?.R || 0);
-  return gems > 0 ? `還差 ${gems} ${text('R')}。` : '';
+  return gems > 0 ? `還差 ${amountText(gems)} ${text('R')}。` : '';
 }
 
 export function hasBuyableTalent(state, { table, text }) {
