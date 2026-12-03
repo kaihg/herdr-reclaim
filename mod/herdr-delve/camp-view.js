@@ -148,6 +148,10 @@ export function campPageCommand(view, command) {
     }
     return true;
   }
+  if (view.campPage && view.campSection === 'talents') {
+    if (action === 'toggleTalentNodes') { view.talentNodes = !view.talentNodes; return true; }
+    if (action === 'toggleTalentMaterials') { view.talentMaterials = !view.talentMaterials; return true; }
+  }
   if (view.campPage && (view.campSection === 'storage' || view.campSection === 'carry')) {
     const details = /^toggleIndividual:(\d+)$/.exec(action);
     if (details) {

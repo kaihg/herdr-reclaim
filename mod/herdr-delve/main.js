@@ -5,6 +5,7 @@ import { agents, terminals, machines, panes, spaces, theme, checking, appHome, r
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campPreparation, campView, individualDetails, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
+import { branchNames, materialNeeds, talentEffect, talentPrice } from './talent-view.js';
 import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
@@ -37,12 +38,6 @@ async function openGameTab(game, destination) {
 function hp(unit) {
   const remaining = unit.hp > 0 ? Math.max(1, Math.round(unit.hp)) : 0;
   return `血量 ${remaining}／${Math.round(unit.maxHp)}`;
-}
-
-function talentName(effect) {
-  return ({ carry: '帶出 +1', scroll: '回城卷 +1', regen: '每步回復 +5%', catch: '捕捉率加成',
-    insight: '看穿尋常特質', storage: '倉庫上限增加', hp: '全隊血量 +8%', atk: '全隊攻擊 +8%',
-    spd: '全隊速度 +5%', all: '全隊三項能力 +6%' })[effect] || effect;
 }
 
 function actionText(game) {
@@ -177,38 +172,53 @@ function campPage(game, narrow, view) {
       return out;
     }
     if (section === 'talents') {
-      const out = v_flex().gap(8);
-      const mats = state.mats || {};
-      out.child(div().text_size(16).child('天賦樹'));
-      const summary = div().flex().flex_wrap().gap(6).text_color(t.muted)
-        .child(div().child(`貨幣 ${state.currency || 0}`));
-      for (const code of ['A', 'B', 'C', 'D', 'R']) summary.child(div().child(`${text(code)} ${mats[code] || 0}`));
-      out.child(summary);
-      const branches = [['team', '隊伍'], ['supply', '補給'], ['catch', '捕捉'], ['storage', '倉庫'], ['power', '戰力']];
-      for (const [branch, title] of branches) {
-        const nodes = game.content.table.talents[branch];
-        const bought = state.talents?.[branch] || 0;
-        const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
-        row.child(div().child(`${title}　${bought}/${nodes.length}`));
-        for (let i = 0; i < nodes.length; i++) {
-          const node = nodes[i], owned = i < bought;
-          const price = `${amountText(node.currency)} 貨幣${node.material ? `・${text(node.material)} ${node.amount}` : ''}${node.gems ? `・${text('R')} ${node.gems}` : ''}`;
-          const [titleLine, detailLine] = talentNodeLines(narrow, `${owned ? '✓ ' : ''}${talentName(node.effect)}`, price);
-          const cmd = `buyTalent:${branch}`, next = i === bought;
-          const reason = next ? talentCostReason(state, node, text) : '';
-          const buy = next ? control(cmd, '購買', reason) : null;
-          const nodeRow = narrow
-            ? v_flex().gap(3).child(div().child(titleLine))
-            : h_flex().gap(6).child(div().child(titleLine));
-          if (narrow) {
-            const details = h_flex().gap(6).child(div().child(detailLine));
-            if (buy) details.child(buy);
-            nodeRow.child(details);
-          } else if (buy) nodeRow.child(buy);
-          row.child(nodeRow);
-          response(row, `${cmd}:${i}`, `已學會：${talentName(node.effect)}`, reason);
+      const out = v_flex().min_w(0).gap(8);
+      const { table } = game.content;
+      out.child(div().text_size(16).child('各分支的下一個節點'));
+      for (const branch in branchNames) {
+        const nodes = table.talents[branch], rank = state.talents?.[branch] || 0;
+        const next = nodes[rank], cmd = `buyTalent:${branch}`;
+        const row = v_flex().min_w(0).gap(3).p(7).rounded(4).bg(t.surface);
+        if (next) {
+          const reason = talentCostReason(state, next, text);
+          for (const line of talentNodeLines(narrow, `${branchNames[branch]}：${talentEffect(next)}`, talentPrice(next, text))) {
+            row.child(div().child(line));
+          }
+          if (reason) row.child(control(cmd, '購買（尚不足）', reason));
+          else row.child(sceneButton(cmd, '購買', (_e, click) => click.spawn(async task => {
+            await dispatchCommand(cmd); task.notify();
+          }), t, { primary: true, disabled: !!(game.readOnly || game.pendingIntervention) }));
+          response(row, `${cmd}:${rank}`, '', reason);
+        } else row.child(div().child(`${branchNames[branch]}：已完成`));
+        // The purchase advances rank; its receipt still belongs to the node just learned.
+        if (rank && receipt?.phase === 'success' && receipt.row === `${cmd}:${rank - 1}`) {
+          response(row, receipt.row, `已學會：${talentEffect(nodes[rank - 1])}`);
         }
         out.child(row);
+      }
+      const mats = state.mats || {}, codes = [...table.materials.ordinary, table.materials.rare];
+      out.child(div().child(`營地已持有：${amountText(state.currency || 0)} 貨幣、素材 ${amountText(codes.reduce((n, code) => n + (mats[code] || 0), 0))} 件`))
+        .child(link('toggleTalentMaterials', view.talentMaterials ? '收合素材清單' : '查看素材清單 ›'));
+      if (view.talentMaterials) {
+        for (const code of codes) {
+          const group = v_flex().gap(2).child(div().child(`${text(code)}：持有 ${amountText(mats[code] || 0)}`));
+          const needs = materialNeeds(state, table, code);
+          if (!needs.length) group.child(div().text_color(t.muted).child('目前節點不需要'));
+          for (const { branch, amount, missing } of needs) group.child(div().text_color(t.muted)
+            .child(`${branchNames[branch]}需 ${amountText(amount)}，${missing ? `還差 ${amountText(missing)}` : '已足夠'}`));
+          out.child(group);
+        }
+      }
+      out.child(link('toggleTalentNodes', view.talentNodes ? '收合其他節點' : '查看已購與未解鎖節點 ›'));
+      if (view.talentNodes) for (const branch in branchNames) {
+        const rank = state.talents?.[branch] || 0;
+        for (const [i, node] of table.talents[branch].entries()) {
+          if (i === rank) continue;
+          const title = `${branchNames[branch]} ${i + 1}（${i < rank ? '已購' : '未解鎖'}）：${talentEffect(node)}`;
+          const row = v_flex().gap(2);
+          for (const line of talentNodeLines(narrow, title, talentPrice(node, text))) row.child(div().text_color(t.muted).child(line));
+          out.child(row);
+        }
       }
       return out;
     }
@@ -494,8 +504,8 @@ export default class Delve extends View {
         const showTier = !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2);
         detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${showTier ? `　特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : ''}`);
       }
-      page.child(div().child(`這一局找到的貨幣　${run.gains}`))
-        .child(note(`本局素材　${Object.entries(run.materials || {}).filter(([, n]) => n).map(([code, n]) => `${text(code)} ${n}`).join('　') || '尚無'}`))
+      page.child(div().child(`這一局找到的貨幣　${amountText(run.gains)}`))
+        .child(note(`本局素材（尚未結算）　${Object.entries(run.materials || {}).filter(([, n]) => n).map(([code, n]) => `${text(code)} ${amountText(n)}`).join('　') || '尚無'}`))
         .child(note(`本局修飾　${run.modifiers?.length
           ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${modifierMultiplier(run.modifiers, table).text}`
           : '無　結算 ×1'}`));

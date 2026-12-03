@@ -9,6 +9,7 @@ import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { campPageCommand, campPreparation, campView, individualDetails, requestBatchRelease } from '../mod/herdr-delve/camp-view.js';
+import { materialNeeds } from '../mod/herdr-delve/talent-view.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -729,6 +730,39 @@ test('#94 接縫 B：局中購買排隊，下一拍存永久天賦與舊卷數�
   expect(reopened.rejection).toMatchObject({ what: 'buyTalent:supply', why: '還差 2,650 貨幣。' });
   expect(reopened.state.currency).toBe(50);
   await reopened.close();
+});
+
+test('#107 接縫 B：素材按目前節點分列，不拿未結算素材購買；展開不寫檔', async () => {
+  const s = sandbox(), setup = await s.open();
+  setup.state.currency = 2700;
+  setup.state.mats.A = 4;
+  setup.state.talents.supply = setup.state.talents.power = 1;
+  await setup.depart();
+  await setup.close();
+  const fixture = JSON.parse(s.files.get(save));
+  fixture.state.run.materials.A = 100;
+  s.files.set(save, JSON.stringify(fixture));
+  s.restart();
+  s.world.agents = [];
+  const h = await s.open();
+  const before = s.files.get(save), view = {};
+  for (const action of ['openCamp', 'selectCamp:talents', 'toggleTalentMaterials', 'toggleTalentNodes']) {
+    expect(campPageCommand(view, `herdr-delve.${action}`)).toBe(true);
+  }
+  expect(view).toMatchObject({ talentMaterials: true, talentNodes: true });
+  expect(materialNeeds(h.state, table, 'A')).toEqual([
+    { branch: 'supply', amount: 6, missing: 2 }, { branch: 'power', amount: 6, missing: 2 },
+  ]);
+  expect(materialNeeds(h.state, table, 'R')).toEqual([]);
+  campPageCommand(view, 'toggleTalentMaterials');
+  campPageCommand(view, 'toggleTalentNodes');
+  expect(view).toMatchObject({ talentMaterials: false, talentNodes: false });
+  expect(h.intervene('buyTalent:supply')).toBe(true);
+  await s.tick();
+  expect(h.rejection.why).toBe(`還差 2 ${theme.A}。`);
+  expect(h.state.currency).toBe(2700);
+  expect(s.files.get(save)).toBe(before);
+  await h.close();
 });
 
 test('#94 接縫 B：舊局無天賦快照可載入，沿用原回復；購買後仍以購買前數值完成這一步', async () => {
