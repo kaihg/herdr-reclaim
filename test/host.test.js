@@ -732,16 +732,42 @@ test('AC95 接縫 B：未讀提示重開重設一次徽章，看見提示只清�
   s.files.set(save, JSON.stringify({ state, action: null }));
   const first = await s.open();
   expect(s.world.badges).toEqual(['!']);
+  await s.tick();
+  expect(s.world.badges).toEqual(['!']);
   first.state.hintUnseen = true;
   await first.save();
   await first.close();
   s.restart();
   const reopened = await s.open();
   expect(s.world.badges).toEqual(['!', '!']);
+  await s.tick();
+  expect(s.world.badges).toEqual(['!', '!']);
   expect(reopened.intervene('hintSeen')).toBe(true);
   await s.tick();
   expect(reopened.state.hintUnseen).toBe(false);
   expect(s.world.badges).toEqual(['!', '!', '']);
+  await s.tick();
+  expect(s.world.badges).toEqual(['!', '!', '']);
+});
+
+test('AC95 接縫 B：未曾點亮的徽章不呼叫清除', async () => {
+  const s = sandbox();
+  const host = await s.open();
+  expect(s.world.badges).toEqual([]);
+  expect(host.clearBadge()).toBe(false);
+  expect(s.world.badges).toEqual([]);
+});
+
+test('AC95 接縫 B：外部覆寫後閒置不重新點亮', async () => {
+  const s = sandbox();
+  const state = newState(889, table);
+  state.hintUnseen = true;
+  s.files.set(save, JSON.stringify({ state, action: null }));
+  const host = await s.open();
+  s.api.setBadge('OTHER');
+  await s.tick();
+  expect(s.world.badges).toEqual(['!', 'OTHER']);
+  await host.close();
 });
 
 test('AC98 接縫 B：沒有本 copy 點亮權時 hintSeen 不清除其他徽章', async () => {

@@ -90,6 +90,7 @@ export class Expedition {
 
   get pendingIntervention() { return this.runtime.pending; }
   get rejection() { return this.runtime.rejection; }
+  // This app-wide API is write-only; badgeOwned tracks our prior "!" call, not the current value.
   showBadge() {
     if (this.runtime.badgeOwned || typeof this.api.setBadge !== 'function') return false;
     this.api.setBadge('!');
