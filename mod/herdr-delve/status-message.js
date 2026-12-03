@@ -20,6 +20,7 @@ export function blockedNarrative(game) {
 
 export function gameScene(game) {
   const { state, content, rules } = game;
+  if (game.readOnly) return `存檔中的隊伍在${state.run ? content.text(state.run.area) : '營地'}。`;
   if (game.pendingIntervention === 'depart') return '已準備出發，有工作進行時就會啟程。';
   if (state.run) return game.resting ? '隊伍在這裡歇息。有工作進行時會從這裡繼續。' : sceneNarrative(game);
   const party = rules.departureParty(state).map(ind => content.text(ind.sp)).join('、');

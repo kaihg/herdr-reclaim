@@ -100,6 +100,7 @@ test('#103 接縫 B：兩檔損毀、版本不相容與備份讀取失敗分別�
     const h = await s.open();
     expect(blockedNarrative(h)).toBe(scenario === 'corrupt' ? '無法讀取冒險存檔。這次沒有覆寫原檔。請先保留原檔與備份，再請協助檢查。' : scenario === 'version' ? '可以查看進度，目前不能繼續冒險。請使用支援此存檔的新版。' : '無法存取備份，目前不寫入進度。請保留兩份檔案並檢查讀取權限。');
     expect(statusNarrative(h)).toBe('冒險暫時無法開啟 ›');
+    if (scenario !== 'corrupt') expect(gameScene(h)).toBe('存檔中的隊伍在營地。');
     expect(h.intervene('depart')).toBe(false); await h.close();
     expect(s.files.get(save)).toBe(primary); expect(s.files.get(backup)).toBe('broken backup');
   }

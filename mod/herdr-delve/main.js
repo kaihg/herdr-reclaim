@@ -98,9 +98,8 @@ function campPage(game, narrow, view) {
       dispatchCommand('closeCamp'); task.notify();
     }))
       .child('‹ 主畫面')));
-  page.child(div().text_color(t.muted).child(run
-    ? `這一局：${cellTitle(game, run.cell)}，照常進行；改動只影響下一局`
-    : '這一局：在營地，等待出發'));
+  page.child(div().text_color(t.muted).child(game.readOnly || !run ? gameScene(game)
+    : `這一局：${cellTitle(game, run.cell)}；改動只影響下一局。`));
   const now = Date.now(), receipt = game.runtime.campReceipt;
   const control = (command, label, reason = '') => {
     const el = div().self_start().px(6).py(3).text_color(reason || game.readOnly || game.pendingIntervention ? t.muted : t.foreground).child(label);
@@ -236,7 +235,6 @@ function campPage(game, narrow, view) {
     }
     if (!run) {
       out.child(control('depart', '出發'));
-      if (game.pendingIntervention === 'depart') out.child(div().child(gameScene(game)));
     }
     return out;
   };
@@ -381,12 +379,12 @@ export default class Delve extends View {
     const button = (cmd, label, primary = false) => commandButton(cmd, label, primary, cmd !== 'openCamp' && (g.readOnly || !!g.pendingIntervention));
     const activeCell = run?.cell || g.state.cell;
     const moment = sceneMoments(g);
-    page.child(div().text_size(22).child(moment.title || gameScene(g)));
+    page.child(div().text_size(22).child((!g.readOnly && moment.title) || gameScene(g)));
     if (moment.live) page.child(div().text_color(t.accent).child(moment.live));
     if (run) page.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
       page.child(note(cellTitle(g, activeCell)));
-      if (!g.state.summaries?.length && !g.pendingIntervention) page.child(note('herdr 裡有代理程式正在工作時，隊伍才會行進。'));
+      if (!g.readOnly && !g.state.summaries?.length && !g.pendingIntervention) page.child(note('herdr 裡有代理程式正在工作時，隊伍才會行進。'));
     }
     const hints = routeHintSummary(g.state);
     if (hints) page.child(note(hints));
@@ -418,7 +416,7 @@ export default class Delve extends View {
           .child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定')));
       });
       party.child(note('鎖定後不會被自動換下'));
-      if (!moment.live && !moment.title && g.action?.code !== 'captureSuccess') party.child(div().child(actionText(g)));
+      if (!g.readOnly && !g.resting && !moment.live && !moment.title && g.action?.code !== 'captureSuccess') party.child(div().child(actionText(g)));
       body.child(party);
     }
     records.child(note('最近紀錄'));
