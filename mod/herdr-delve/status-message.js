@@ -8,6 +8,13 @@ export function statusErrorText(game) {
   return '';
 }
 
+export function routeHintSummary(state) {
+  return [
+    state?.stuck?.on ? '⚑ 卡關：連續死亡，未超越這段最遠進度' : '',
+    state?.farm?.on ? '↻ 重刷：連續重刷前線以下的已通關格子' : '',
+  ].filter(Boolean).join('　');
+}
+
 export function statusNarrative(game) {
   const error = statusErrorText(game);
   if (error) return error;

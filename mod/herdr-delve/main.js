@@ -6,7 +6,7 @@ import { Expedition } from './host.js';
 import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
-import { statusErrorText } from './status-message.js';
+import { routeHintSummary, statusErrorText } from './status-message.js';
 import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
@@ -435,11 +435,8 @@ export default class Delve extends View {
     const nearby = cells.slice(Math.max(0, activeIndex - 2), activeIndex + 2);
     for (const cell of nearby) route.child(routeNode(cellTitle(g, cell), cell === activeCell));
     page.child(route);
-    const hints = [
-      g.state.stuck?.on ? '⚑ 卡關：連續死亡，未超越這段最遠進度' : '',
-      g.state.farm?.on ? '↻ 重刷：連續重刷前線以下的已通關格子' : '',
-    ].filter(Boolean);
-    if (hints.length) page.child(div().text_color(t.accent).child(hints.join('　')));
+    const hints = routeHintSummary(g.state);
+    if (hints) page.child(div().text_color(t.accent).child(hints));
     const button = (input, label) => {
       const node = div().id(input).self_start().px(12).py(6).rounded(4);
       if (g.pendingIntervention) return node.bg(t.surface).text_color(t.muted).child(label);
@@ -461,11 +458,6 @@ export default class Delve extends View {
         .child(div().child(g.records.at(-1)?.outcome === 'retreat' ? '撤退了，在營地等你出發' : '在營地，等你出發'))
         .child(div().text_color(t.muted).child(names ? `帶出：${names}` : '倉庫裡還沒有夥伴。'))
         .child(g.pendingIntervention ? div().text_color(t.accent).child(pendingInterventionText(g.pendingIntervention)) : div());
-      const hints = [
-        g.state.stuck?.on ? '⚑ 卡關：連續死亡，未超越這段最遠進度' : '',
-        g.state.farm?.on ? '↻ 重刷：連續重刷前線以下的已通關格子' : '',
-      ].filter(Boolean);
-      if (hints.length) page.child(div().text_color(t.accent).child(hints.join('　')));
       if (campActions.departure) page.child(button('depart', '出發'));
       if (campActions.campPage) page.child(campButton());
       for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {

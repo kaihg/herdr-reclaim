@@ -1,4 +1,4 @@
-import { statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { routeHintSummary, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
@@ -1451,6 +1451,7 @@ test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續
   expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
   game.resting = true;
   expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
+  expect(routeHintSummary(game.state)).toBe('⚑ 卡關：連續死亡，未超越這段最遠進度　↻ 重刷：連續重刷前線以下的已通關格子');
 });
 test('AC104 UI：出發、撤退、預約與營地改動都使用同一待生效句型', () => {
   for (const [input, label] of [
