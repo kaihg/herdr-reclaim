@@ -1,0 +1,28 @@
+export const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
+export const lastCarry = '至少留一隻。先加入另一隻，再移出這隻。';
+export const carriedRelease = '這隻已選為下局帶出，不能放生。';
+
+export function modifierConflict(selected, proposed, entries) {
+  for (const code of proposed) {
+    const conflict = proposed.find(other => other !== code && entries[other].group === entries[code].group);
+    if (!conflict) continue;
+    if (selected.includes(conflict)) return `要選${modifierLabels[code]}，請先移除${modifierLabels[conflict]}。`;
+    if (selected.includes(code)) return `要選${modifierLabels[conflict]}，請先移除${modifierLabels[code]}。`;
+    return `${modifierLabels[code]}與${modifierLabels[conflict]}不能一起選。`;
+  }
+  return '';
+}
+
+// QuickJS does not necessarily ship Intl.NumberFormat.
+export const amountText = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+export function talentCostReason(state, node, text) {
+  const currency = node.currency - (state.currency || 0);
+  if (currency > 0) return `還差 ${amountText(currency)} 貨幣。`;
+  if (node.material) {
+    const missing = node.amount - (state.mats?.[node.material] || 0);
+    if (missing > 0) return `還差 ${missing} ${text(node.material)}。`;
+  }
+  const gems = node.gems - (state.mats?.R || 0);
+  return gems > 0 ? `還差 ${gems} ${text('R')}。` : '';
+}

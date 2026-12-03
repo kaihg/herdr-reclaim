@@ -4,7 +4,8 @@ import { Expedition } from '../mod/herdr-delve/host.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
-import { statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { blockedNarrative, gameScene, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 
@@ -50,6 +51,59 @@ function sandbox(base = searchOnly) {
   return { files, world, api, open, restart: () => runtimes.clear(),
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
+
+test('#103 接縫 B：待發名單與地點來自下局，工作開始才離營，歇息仍可撤退', async () => {
+  const s = sandbox(), h = await s.open();
+  s.world.agents = [];
+  expect(gameScene(h)).toBe(`在營地，等你出發。這次會和${theme[table.starter.species]}前往${theme[table.startArea]}。`);
+  h.intervene('depart'); await s.tick();
+  expect(gameScene(h)).toBe('已準備出發，有工作進行時就會啟程。');
+  s.world.agents = [root]; await s.tick();
+  s.world.agents = []; for (let i = 0; i < 4; i++) await s.tick();
+  expect(gameScene(h)).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+  h.intervene('retreat'); await s.tick(); expect(h.state.run).toBeNull();
+});
+
+test('#103 接縫 B：多人帶出移除、購買升階及放生後，回饋仍對應原列', async () => {
+  const s = sandbox(), state = newState(103, table);
+  state.storage.push({ ...state.storage[0], id: 2 }); state.carry.push(2);
+  state.talents.team = 1; state.currency = table.talents.supply[0].currency;
+  s.files.set(save, JSON.stringify({ state }));
+  const h = await s.open(), at = (row, success) => feedbackAt(h, row, s.world.time, success);
+  for (const [input, row, pending, success] of [
+    ['setCell:z1:normal', 'setCell:z1:normal', '選擇下一局格子', '已選為下一局'],
+    ['setCarry:2', 'setCarry:1', '調整帶出', '已移出帶出'],
+    ['keep:1', 'keep:1', '標記留著', '已標記留著'],
+    ['release:1', 'release:1', '放生個體', '已放生'],
+    ['buyTalent:supply', 'buyTalent:supply:0', '購買天賦', '已學會'],
+  ]) {
+    expect(h.intervene(input)).toBe(true);
+    expect(at(row, success)).toBe(`⏳ 正在${pending}…`);
+    await s.tick(); expect(at(row, success)).toBe(`✓ ${success}`);
+    expect(at('buyTalent:supply:1', success)).toBe('');
+  }
+  const before = JSON.stringify(h.state);
+  h.intervene('release:2'); await s.tick();
+  expect(at('release:2')).toBe('✕ 這隻已選為下局帶出，不能放生。');
+  expect(JSON.stringify(h.state)).toBe(before); await s.tick(4000);
+  expect(at('release:2')).toBe('');
+  expect(JSON.parse(s.files.get(save)).state).toEqual(JSON.parse(before));
+});
+
+test('#103 接縫 B：兩檔損毀、版本不相容與備份讀取失敗分別提供下一步，原檔未改', async () => {
+  for (const scenario of ['corrupt', 'version', 'backup']) {
+    const s = sandbox(), state = newState(103, table);
+    if (scenario === 'version') state.rules++;
+    const primary = scenario === 'corrupt' ? 'broken primary' : JSON.stringify({ state });
+    s.files.set(save, primary); s.files.set(backup, 'broken backup');
+    if (scenario === 'backup') s.world.readFailures.add(backup);
+    const h = await s.open();
+    expect(blockedNarrative(h)).toBe(scenario === 'corrupt' ? '無法讀取冒險存檔。這次沒有覆寫原檔。請先保留原檔與備份，再請協助檢查。' : scenario === 'version' ? '可以查看進度，目前不能繼續冒險。請使用支援此存檔的新版。' : '無法存取備份，目前不寫入進度。請保留兩份檔案並檢查讀取權限。');
+    expect(statusNarrative(h)).toBe('冒險暫時無法開啟 ›');
+    expect(h.intervene('depart')).toBe(false); await h.close();
+    expect(s.files.get(save)).toBe(primary); expect(s.files.get(backup)).toBe('broken backup');
+  }
+});
 
 test('#101 接縫 B：按鈕與宿主命令交替展開、收合同一份細帳，不寫入存檔', async () => {
   const s = sandbox();
@@ -582,7 +636,7 @@ test('接縫 B：空帶出命令由宿主排隊，規則拒絕並保留原因', 
   expect(h.intervene('setCarry:')).toBe(true);
   await s.tick();
   expect(h.state.carry).toEqual([1]);
-  expect(h.rejection).toMatchObject({ what: 'setCarry:', why: '帶出名單至少要有一隻' });
+  expect(h.rejection).toMatchObject({ what: 'setCarry:', why: '至少留一隻。先加入另一隻，再移出這隻。' });
   await h.close();
 });
 
@@ -615,7 +669,7 @@ test('#94 接縫 B：局中購買排隊，下一拍存永久天賦與舊卷數�
   expect(reopened.state.run.scrolls).toBe(table.baseScrolls);
   expect(reopened.intervene('buyTalent:supply')).toBe(true);
   await s.tick();
-  expect(reopened.rejection).toMatchObject({ what: 'buyTalent:supply', why: '貨幣不足：還差 2650 金' });
+  expect(reopened.rejection).toMatchObject({ what: 'buyTalent:supply', why: '還差 2,650 貨幣。' });
   expect(reopened.state.currency).toBe(50);
   await reopened.close();
 });
@@ -647,7 +701,7 @@ test('AC7 接縫 B：天賦不足拒絕保留原因四秒後清除且存檔未�
   const s = sandbox(), h = await s.open();
   expect(h.intervene('buyTalent:team')).toBe(true);
   await s.tick();
-  expect(h.rejection).toMatchObject({ what: 'buyTalent:team', why: '貨幣不足：還差 1100 金' });
+  expect(h.rejection).toMatchObject({ what: 'buyTalent:team', why: '還差 1,100 貨幣。' });
   expect(h.rejection.until).toBe(s.world.time + 4000);
   expect(h.state.talents.team).toBe(0);
   expect(JSON.parse(s.files.get(save)).state.currency).toBe(0);
@@ -669,7 +723,7 @@ test('AC86 接縫 B：假 herdr 介面以 nextCommand 字串佇列修飾並保�
   expect(h.intervene('setMods:noScroll,halfSupply')).toBe(true);
   await s.tick();
   expect(h.state.modifiers).toEqual([]);
-  expect(h.rejection.why).toContain('互斥');
+  expect(h.rejection.why).toBe('無回城卷與補給減半不能一起選。');
   await h.close();
 });
 

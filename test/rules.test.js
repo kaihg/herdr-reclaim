@@ -1049,7 +1049,7 @@ test('接縫 A：帶出名單不可清空且上限拒絕並說明原因', () => 
   state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
   const empty = rules.advance(state, 'setCarry:');
   expect(empty.state).toBe(state);
-  expect(empty.events).toEqual([{ type: 'reject', what: 'setCarry:', why: '帶出名單至少要有一隻' }]);
+  expect(empty.events).toEqual([{ type: 'reject', what: 'setCarry:', why: '至少留一隻。先加入另一隻，再移出這隻。' }]);
   const full = rules.advance(state, 'setCarry:1,2');
   expect(full.state).toBe(state);
   expect(full.events).toEqual([{ type: 'reject', what: 'setCarry:1,2', why: '帶出數已滿' }]);
@@ -1081,7 +1081,7 @@ test('接縫 A：帶出個體不可放生，出發從隊伍一級起算且局末
   state.storage.push({ id: 2, sp: 'z1s02', trait: 'tough', skills: ['heavy'] });
   const rejected = rules.advance(state, 'release:1');
   expect(rejected.state).toBe(state);
-  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: '在帶出名單上，不能放生' });
+  expect(rejected.events[0]).toMatchObject({ type: 'reject', why: '這隻已選為下局帶出，不能放生。' });
   const departed = rules.advance(state, 'depart').state;
   expect(departed.run.team).toHaveLength(1);
   expect(departed.run.level).toBe(1);
@@ -1226,7 +1226,7 @@ test('AC3 接縫 A：五條天賦依序按規格價格購買且不退還', () =>
   const first = rules.advance(state, 'buyTalent:team');
   expect(first.state.talents.team).toBe(1);
   expect(first.state.currency).toBe(0);
-  expect(rules.advance(first.state, 'buyTalent:team').events[0].why).toBe('貨幣不足：還差 8100 金');
+  expect(rules.advance(first.state, 'buyTalent:team').events[0].why).toBe('還差 8,100 貨幣。');
   first.state.currency = 8100;
   first.state.mats.C = 9;
   first.state.mats.R = 2;
@@ -1250,13 +1250,13 @@ test('AC3 接縫 A：五條天賦依序按規格價格購買且不退還', () =>
 
 test('AC4 接縫 A：購買拒絕寫出貨幣、素材與寶石差額且不扣款', () => {
   const rules = createRules(shipped), base = newState(853, shipped.table);
-  expect(rules.advance(base, 'buyTalent:team').events[0].why).toBe('貨幣不足：還差 1100 金');
+  expect(rules.advance(base, 'buyTalent:team').events[0].why).toBe('還差 1,100 貨幣。');
   base.currency = 1100 + 8100;
   const purchased = rules.advance(base, 'buyTalent:team').state;
-  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('素材不足 C：還差 9');
+  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe(`還差 9 ${theme.C}。`);
   purchased.mats.C = 9;
   purchased.currency = 8100;
-  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('寶石不足：還差 2');
+  expect(rules.advance(purchased, 'buyTalent:team').events[0].why).toBe('還差 2 寶石。');
   expect(purchased.currency).toBe(8100);
   expect(purchased.mats.C).toBe(9);
 });
@@ -1279,9 +1279,9 @@ test('#94 接縫 A：局中買補給扣款與素材，現行局回復不變，�
 });
 
 test.each([
-  [0, 1099, 0, 0, '貨幣不足：還差 1 金'],
-  [1, 8100, 8, 2, '素材不足 C：還差 1'],
-  [1, 8100, 9, 1, '寶石不足：還差 1'],
+  [0, 1099, 0, 0, '還差 1 貨幣。'],
+  [1, 8100, 8, 2, `還差 1 ${theme.C}。`],
+  [1, 8100, 9, 1, '還差 1 寶石。'],
   [2, 8100, 9, 2, '天賦已買滿'],
 ])('#94 接縫 A：局中拒絕且不扣款（隊伍 %i、金 %i、素材 %i、寶石 %i）', (team, gold, mat, gems, why) => {
   const { rules, state } = start(shipped, { specs: ['z1s01'], talents: { team } });
@@ -1380,7 +1380,7 @@ test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示�
   expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
 });
 test('AC6 UI：天賦購買的按鈕與待生效提示共用完整文案', () => {
-  expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 已收到「購買天賦」，下一拍生效');
+  expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 正在購買天賦…');
 });
 
 test('AC8 UI：窄版天賦節點將名稱與價格素材寶石分成上下兩行', () => {
@@ -1451,7 +1451,7 @@ test('AC86 接縫 A：修飾未開放、超過三個與同規則互斥均拒絕�
   expect(rules.advance(state, 'setMods:noScroll').events[0].why).toContain('通關難度階梯第一格');
   state.modifiersUnlocked = true;
   for (const [input, why] of [
-    ['setMods:noScroll,halfSupply', '無回城卷與補給減半互斥'],
+    ['setMods:noScroll,halfSupply', '無回城卷與補給減半不能一起選。'],
     ['setMods:noScroll,fewerActive,noCapture,soloCarry', '修飾最多 3 個，先拿掉一個'],
   ]) {
     const result = rules.advance(state, input);
@@ -1527,7 +1527,7 @@ test('AC86 UI：營地摘要顯示倍率與只帶一隻的帶出上限', () => {
   expect(view.modifierSummary).toBe('noScroll、soloCarry');
 });
 test('AC86 UI：修飾待生效提示使用統一文案，拒絕原因定位至新增修飾列', () => {
-  expect(pendingInterventionText('setMods:noScroll')).toBe('⏳ 已收到「選擇修飾」，下一拍生效');
+  expect(pendingInterventionText('setMods:noScroll')).toBe('⏳ 正在選擇修飾…');
   const state = { ...newState(869, shipped.table), modifiers: ['fewerActive', 'noCapture', 'soloCarry'] };
   const target = campRejectionTarget(state, 'mods', { what: 'setMods:noScroll,fewerActive,noCapture,soloCarry' });
   expect(target).toBe('noScroll');
@@ -1665,7 +1665,7 @@ test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續
   expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關 ↻ 重刷']);
   game.resting = true;
   expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關 ↻ 重刷']);
-  expect(routeHintSummary(game.state)).toBe('⚑ 卡關：到營地調整帶出　↻ 重刷：可在營地查看前線');
+  expect(routeHintSummary(game.state)).toBe('⚑ 這幾局都沒能走得更遠。想換夥伴，可到營地調整帶出。　↻ 隊伍會繼續探索已通關的地方。想往前走，可在營地查看前線。');
 });
 test('#100 接縫 A：同場連續出手維持敵名，從步間進入遭遇才換句', () => {
   const { rules, state } = battle({ skills: ['heavy', 'combo', 'sweep'] });
@@ -1683,7 +1683,7 @@ test('AC104 UI：出發、撤退、預約與營地改動都使用同一待生效
     ['cancelRetreat', '取消預約撤退'], ['setCell:z1:normal', '選擇下一局格子'],
     ['setMods:noScroll', '選擇修飾'], ['setCarry:1,2', '調整帶出'],
   ]) {
-    expect(pendingInterventionText(input)).toBe(`⏳ 已收到「${label}」，下一拍生效`);
+    expect(pendingInterventionText(input)).toBe(`⏳ 正在${label}…`);
   }
 });
 test('AC99 接縫 A：首次通關解鎖與捕捉都只留一般紀錄、不成立提示', () => {

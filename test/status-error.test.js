@@ -12,7 +12,7 @@ test('AC2 接縫 B：尚未 open 的 Expedition 敘事顯示讀取中且不拋�
   });
 
   expect(() => statusNarrative(game)).not.toThrow();
-  expect(statusNarrative(game)).toBe('正在讀取冒險…');
+  expect(statusNarrative(game)).toBe('正在翻開冒險紀錄…');
 });
 
 test('#100 待發、等工作、歇息各指出不同的下一步', () => {
@@ -46,7 +46,7 @@ test('#100 具名事件優先；隨從在前也顯示守門者，窄句保留完
 
 test('AC2 狀態列敘事：顯示待生效句型', () => {
   expect(statusNarrative({ state: { run: null }, content, pendingIntervention: 'retreat' }))
-    .toBe('⏳ 已收到「撤退」，下一拍生效');
+    .toBe('⏳ 正在撤退…');
 });
 
 test('#100 存檔、寫入、內容與唯讀錯誤只在技術細節保留原文', () => {

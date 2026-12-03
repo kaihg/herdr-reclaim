@@ -1,4 +1,5 @@
 import { TRAIT_TIERS } from './content.js';
+import { carriedRelease, lastCarry, modifierConflict, talentCostReason } from './camp-options.js';
 import { cellParts, difficultyFor, ladderCells, unlocksAfterClear } from './ladder.js';
 import { clearPages, journalZones, observe, summarize, unlockPage, zoneComplete } from './journal.js';
 export function modifierMultiplier(modifiers, table) {
@@ -45,7 +46,7 @@ export function newState(seed, table) {
 
 // One beat is one action; a step ends only on a record. Combat is fully derived
 // from the content table: stats, roles, rarity, area multipliers and skills.
-export function createRules({ table, areas }) {
+export function createRules({ table, areas, text }) {
   const areaList = Object.values(areas);
   const zones = journalZones(areas);
   const traitsByTier = TRAIT_TIERS.map(tier => Object.keys(table.traits[tier]));
@@ -248,12 +249,8 @@ export function createRules({ table, areas }) {
     if (unique.length > table.modifiers.maxSelected) {
       return { state, events: [{ type: 'reject', what: input, why: '修飾最多 3 個，先拿掉一個' }] };
     }
-    const groups = new Set();
-    for (const code of unique) {
-      const group = table.modifiers.entries[code].group;
-      if (groups.has(group)) return { state, events: [{ type: 'reject', what: input, why: '無回城卷與補給減半互斥' }] };
-      groups.add(group);
-    }
+    const conflict = modifierConflict(state.modifiers || [], unique, table.modifiers.entries);
+    if (conflict) return { state, events: [{ type: 'reject', what: input, why: conflict }] };
     const next = clone(state);
     next.modifiersUnlocked = true;
     next.modifiers = unique;
@@ -289,16 +286,8 @@ export function createRules({ table, areas }) {
     const branch = match[1], rank = state.talents?.[branch] || 0;
     const node = table.talents[branch][rank];
     if (!node) return { state, events: [{ type: 'reject', what: input, why: '天賦已買滿' }] };
-    const mats = state.mats || { A: 0, B: 0, C: 0, D: 0, R: 0 };
-    if ((state.currency || 0) < node.currency) {
-      return { state, events: [{ type: 'reject', what: input, why: `貨幣不足：還差 ${node.currency - (state.currency || 0)} 金` }] };
-    }
-    if (node.material && (mats[node.material] || 0) < node.amount) {
-      return { state, events: [{ type: 'reject', what: input, why: `素材不足 ${node.material}：還差 ${node.amount - (mats[node.material] || 0)}` }] };
-    }
-    if (node.gems && (mats.R || 0) < node.gems) {
-      return { state, events: [{ type: 'reject', what: input, why: `寶石不足：還差 ${node.gems - (mats.R || 0)}` }] };
-    }
+    const why = talentCostReason(state, node, text);
+    if (why) return { state, events: [{ type: 'reject', what: input, why }] };
     const next = clone(state);
     // 舊存檔沒有局初快照；首次成功購買前保留這局原有的效果。
     if (next.run && !next.run.talents) next.run.talents = { ...next.talents };
@@ -318,7 +307,7 @@ export function createRules({ table, areas }) {
       const individual = state.storage.find(ind => ind.id === id);
       if (!individual) return { state, events: [] };
       if (match[1] === 'release') {
-        if (state.carry.includes(id)) return { state, events: [{ type: 'reject', what: input, why: '在帶出名單上，不能放生' }] };
+        if (state.carry.includes(id)) return { state, events: [{ type: 'reject', what: input, why: carriedRelease }] };
         const next = clone(state);
         next.storage = next.storage.filter(ind => ind.id !== id);
         return { state: next, events: [{ type: 'action', code: 'release', id }] };
@@ -339,7 +328,7 @@ export function createRules({ table, areas }) {
       const ids = carryMatch[1] ? carryMatch[1].split(',').map(value => Number(value)) : [];
       const existing = new Set(state.storage.map(ind => ind.id));
       const unique = [...new Set(ids)];
-      if (!unique.length) return { state, events: [{ type: 'reject', what: input, why: '帶出名單至少要有一隻' }] };
+      if (!unique.length) return { state, events: [{ type: 'reject', what: input, why: lastCarry }] };
       if (unique.length > carryLimit(state)) return { state, events: [{ type: 'reject', what: input, why: '帶出數已滿' }] };
       if (unique.some(id => !Number.isSafeInteger(id) || !existing.has(id))) return { state, events: [] };
       const next = clone(state);
@@ -1019,6 +1008,6 @@ export function createRules({ table, areas }) {
     } else beat(next, events);
     return { state: next, events };
   }
-  return { advance, stats, typeMult, xpNeed, departureParty, score: speciesScore,
+  return { advance, stats, typeMult, xpNeed, departureParty, departureArea: cell => areasFor(cell)[0]?.code ?? cellParts(cell)[0], score: speciesScore,
     releaseBatchCount: state => batchReleaseIds(state).length };
 }

@@ -1,4 +1,5 @@
 import { activity } from './activity.js';
+import { campReceipt } from './camp-feedback.js';
 import { readContent } from './content.js';
 import { createRules, newState } from './rules.js';
 import { reconcileLadderState } from './ladder.js';
@@ -329,6 +330,7 @@ export class Expedition {
       : modifiers ? false : storage || batch || carry || talent ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
+    if (!seen) this.runtime.campReceipt = campReceipt(input, state);
     if (modifiers) {
       const rejection = this.rules.advance(state, input).events.find(event => event.type === 'reject');
       if (rejection) {
@@ -344,6 +346,7 @@ export class Expedition {
     return true;
   }
   setRejection(event, now) {
+    if (this.runtime.campReceipt) this.runtime.campReceipt.phase = 'rejected';
     this.runtime.rejection = { ...event, until: now + 4000 };
   }
 
@@ -393,6 +396,11 @@ export class Expedition {
         const records = events.filter(event => event.type === 'record');
         if (records.length) await this.persistRecords(records);
         else await this.save();
+        const receipt = this.runtime.campReceipt;
+        if (receipt?.input === input && receipt.phase === 'pending') {
+          if (!this.error && (events.some(event => event.type === 'action') || input === 'releaseBatch')) receipt.phase = 'success';
+          else this.runtime.campReceipt = null;
+        }
         this.runtime.pending = null;
         this.idleSince = moving ? null : now;
         this.publishRuntime();

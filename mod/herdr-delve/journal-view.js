@@ -71,11 +71,12 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
   if (fullLog) {
     const [lo, hi] = recordWindows(records, !!state.run, table.journal.recordLimit)[j.period];
     const [offset, end] = range(hi - lo);
-    if (lo === hi) line('這一局還沒有紀錄。');
+    line('目前可查看本局與上一局；更早請到旅誌查看局摘要。');
+    if (lo === hi) line(j.period === 'previous' ? '上一局還沒有紀錄' : state.run ? '還沒走完第一步。' : '還沒出發。出發後，經過的事會記在這裡。');
     for (let i = hi - end; i < hi - offset; i++) line(recordText(game, records[i]));
   } else if (j.section === 'summaries') {
     const summaries = state.summaries || [];
-    if (!summaries.length) line('還沒有結束過一局。');
+    if (!summaries.length) line('還沒有局摘要。完成一局後，這裡會留下結果。');
     const [offset, end] = range(summaries.length);
     for (let n = offset; n < end; n++) {
       const i = summaries.length - n - 1, s = summaries[i];
@@ -95,6 +96,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
         if (j.detail !== code) continue;
         const unlocked = e.lore ?? (seen ? 1 : 0);
         line(`熟悉度 ${e.familiarity ?? (seen ? 1 : 0)}　記載 ${unlocked}/3${gate ? '' : e.shinySeen ? '　見過異色' : '　未見過異色'}`);
+        if (!seen) line('遇見牠後，會寫下第一段記載。');
         if (seen) {
           const entry = gate ? table.gatekeepers[code] : table.species[code];
           line(`${text(`type:${entry.type}`)}・${gate ? '固定技能' : '候選技能'}：${entry.skills.map(skill => text(`skill:${skill}`)).join('、')}`);
@@ -108,7 +110,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
     }
   } else {
     const pages = state.pages || [];
-    if (!pages.length) line('還沒有解鎖殘頁。');
+    if (!pages.length) line('首次打倒守門者等里程碑會留下殘頁。');
     for (const code of pages) line(text(code));
     line('主題包權利聲明：請見模組目錄的 THEME-NOTICE。');
   }

@@ -9,10 +9,27 @@ export function statusErrorText(game) {
   return '';
 }
 
+export function blockedNarrative(game) {
+  if (game.writeError) return '無法寫入冒險進度。請保留存檔與備份，並檢查儲存空間與寫入權限。';
+  if (game.error) return !game.content ? '無法載入冒險內容。請確認安裝完整。'
+    : '無法讀取冒險存檔。這次沒有覆寫原檔。請先保留原檔與備份，再請協助檢查。';
+  if (game.newerRules) return '可以查看進度，目前不能繼續冒險。請使用支援此存檔的新版。';
+  return game.recovered ? '無法存取主存檔，目前顯示備份。請保留兩份檔案並檢查讀取權限。'
+    : '無法存取備份，目前不寫入進度。請保留兩份檔案並檢查讀取權限。';
+}
+
+export function gameScene(game) {
+  const { state, content, rules } = game;
+  if (game.pendingIntervention === 'depart') return '已準備出發，有工作進行時就會啟程。';
+  if (state.run) return game.resting ? '隊伍在這裡歇息。有工作進行時會從這裡繼續。' : sceneNarrative(game);
+  const party = rules.departureParty(state).map(ind => content.text(ind.sp)).join('、');
+  return `在營地，等你出發。這次會和${party}前往${content.text(rules.departureArea(state.cell))}。`;
+}
+
 export function routeHintSummary(state) {
   return [
-    state?.stuck?.on ? '⚑ 卡關：到營地調整帶出' : '',
-    state?.farm?.on ? '↻ 重刷：可在營地查看前線' : '',
+    state?.stuck?.on ? '⚑ 這幾局都沒能走得更遠。想換夥伴，可到營地調整帶出。' : '',
+    state?.farm?.on ? `↻ ${state.run ? '隊伍會繼續探索已通關的地方' : '下次仍會走這條路'}。想往前走，可在營地查看前線。` : '',
   ].filter(Boolean).join('　');
 }
 
@@ -26,7 +43,7 @@ export function statusMarkers(game) {
 
 export function statusNarrative(game, capacity = 28) {
   if (statusErrorText(game)) return game.content ? game.content.text('statusBlocked') : game.playerError || 'statusBlocked';
-  if (!game?.state || !game.content) return '正在讀取冒險…';
+  if (!game?.state || !game.content) return '正在翻開冒險紀錄…';
   const pending = game.pendingIntervention;
   if (pending && pending !== 'depart' && pending !== 'hintSeen') return pendingInterventionText(pending);
   return sceneNarrative(game, capacity);
