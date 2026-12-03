@@ -1,4 +1,5 @@
 import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
+import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { routeHintSummary, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
@@ -812,7 +813,7 @@ test('異色率使用 1/2000；遭遇文案只揭露階級與異色', () => {
   expect(shipped.table.capture.shinyDenominator).toBe(2000);
   expect(shiny.shiny).toBe(true);
   expect(plain.shiny).toBe(false);
-  expect(theme.captureSuccess).toBe('捕捉成功：{target}（特質階級 {traitTier}）{shiny}');
+  expect(theme.captureSuccess).toBe('捕捉成功：{target}{shiny}');
   expect(theme.captureSuccess).not.toMatch(/\{trait\}|\{skills?\}/);
 });
 
@@ -1776,4 +1777,70 @@ test('旅誌 AC6：記載與殘頁缺文顯示代號，同一代號可由主題�
     expect(missing.text(key)).toBe(key);
     expect(translated.text(key)).toBe(`測試 ${key}`);
   }
+});
+
+test.each([
+  ['入隊', 2, false, true, '加入隊伍'],
+  ['全隊鎖定', 3, true, true, '隊伍都鎖定，局末入庫'],
+  ['無同定位可替換', 3, false, false, '沒有可替換夥伴，局末入庫'],
+])('#102 接縫 A：捕捉%s的去向、首次與異色跟著同一步進紀錄', (_name, teamSize, known, locked, destination) => {
+  const enemy = { sp: 'z1s02', hp: 0.01, maxHp: 1, shiny: true };
+  const { rules, state } = captureScenario({ teamSize, known, targets: [enemy, { ...enemy, sp: 'z1s03', next: 10 }] });
+  if (!locked) Object.assign(state.run.team[0], { sp: 'z1s03', locked: false });
+  const caught = rules.advance(state, 'beat');
+  const game = { state: caught.state, records: [], content: shipped };
+  const { live } = sceneMoments(game);
+  expect(live).toContain(`捕捉成功：${theme.z1s02} ✨ 異色`);
+  expect(live).toContain(destination);
+  expect(live.includes('首次捕捉')).toBe(!known);
+  expect(caught.events.filter(e => e.type === 'record')).toEqual([]);
+  for (const unit of caught.state.run.cur.units) if (unit.side === 'enemy') unit.alive = false;
+  const win = rules.advance(caught.state, 'beat');
+  game.records = win.events.filter(e => e.type === 'record');
+  expect(game.records.map(e => e.kind)).toEqual(['win']);
+  game.state = rules.advance(win.state, 'beat').state;
+  expect(recordText(game, sceneMoments(game).pinned)).toContain(live);
+});
+
+test.each(['首次', '已改營地', '已開放', '重刷'])('#102 接縫 A：通關%s只說實際解鎖與出發地', mode => {
+  const { rules, state } = start(shipped);
+  const run = state.run;
+  Object.assign(run, { areaIndex: 3, area: run.areas[3], step: shipped.areas[run.areas[3]].steps, gains: 20 });
+  if (mode === '已改營地') run.campChanged = true;
+  if (mode === '已開放' || mode === '重刷') state.unlocked.push('z1:nightmare');
+  if (mode === '重刷') state.cleared.push(run.cell);
+  const entered = rules.advance(state, 'beat').state;
+  for (const unit of entered.run.cur.units) if (unit.side === 'enemy') unit.alive = false;
+  const clear = rules.advance(entered, 'beat');
+  const game = { state: clear.state, records: clear.events.filter(e => e.type === 'record'), content: shipped };
+  const { title, pinned } = sceneMoments(game);
+  expect(title).toBe(`通關：打倒${theme.z1g4}`);
+  const result = recordText(game, pinned);
+  expect(result.startsWith(`${title}，結算貨幣 20`)).toBe(true);
+  expect(result.includes(`已解鎖下一格：${theme.z1}・${theme.nightmare}`)).toBe(mode === '首次' || mode === '已改營地');
+  expect(result).toContain(`下一局已出發：${theme.z1}・${mode === '已改營地' || mode === '重刷' ? theme.normal : theme.nightmare}`);
+});
+
+test('#102 接縫 A：守門者勝利接下一區；有卷重試、無卷顯示實際結算並重新出發', () => {
+  const { rules, state } = start(shipped);
+  state.run.step = shipped.areas[state.run.area].steps;
+  const entered = rules.advance(state, 'beat').state;
+  const advance = (side, scrolls) => {
+    const before = structuredClone(entered);
+    Object.assign(before.run, { scrolls, gains: 10 });
+    before.run.materials.A = 4;
+    for (const u of before.run.cur.units) if (u.side === side) u.alive = false;
+    const result = rules.advance(before, 'beat');
+    const game = { state: result.state, records: result.events.filter(e => e.type === 'record'), content: shipped };
+    const moment = sceneMoments(game);
+    return { title: moment.title, message: recordText(game, moment.pinned) };
+  };
+  expect(advance('enemy', 1).title).toBe(`打倒${theme.z1g1}，前往${theme.z1a2}`);
+  const retry = advance('ally', 1);
+  expect(retry.title).toBe('全隊倒下，已用回城卷補給');
+  expect(retry.message).toContain(`補給後重試${theme.z1a1}第 ${state.run.step} 步`);
+  expect(retry.message).not.toMatch(/拍|結算/);
+  const death = advance('ally', 0);
+  expect(death.title).toBe('全隊倒下，這一局已結束');
+  expect(death.message).toContain(`結算貨幣 7（70%）；${theme.A} 2；下一局已出發：${theme.z1}・${theme.normal}`);
 });

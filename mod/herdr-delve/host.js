@@ -410,8 +410,12 @@ export class Expedition {
       this.resting = false;
       const { state, events } = this.rules.advance(this.state, 'beat');
       this.state = state;
+      let stepRecord, level;
       for (const event of events) {
         if (event.type === 'action') this.action = event;
+        if (event.kind === 'win' || event.kind === 'flee' || event.kind === 'search') stepRecord = event;
+        if (event.type === 'level') stepRecord.level = level = event.level;
+        if (event.kind === 'end' && level) event.level = level;
         if (event.type === 'record' && event.kind === 'hint') this.showBadge();
       }
       const records = events.filter(event => event.type === 'record');

@@ -8,7 +8,7 @@ import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { routeHintSummary, sceneNarrative, statusErrorText, statusNarrative } from './status-message.js';
 import { currentAlly, healthText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
-import { hintRecordText } from './hint-message.js';
+import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { journalCommand, journalLink, renderJournal } from './journal-view.js';
 import { phrase } from './theme-text.js';
 import { props as modProps } from 'herdr';
@@ -56,49 +56,12 @@ function actionText(game) {
   });
 }
 
-function recordText(game, event) {
-  const text = game.content.text;
-  const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
-  if (event.kind === 'page') return phrase(text, 'pageRecord', { page: text(event.page) });
-  if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
-  if (event.kind === 'modifiersUnlocked') return text('modsUnlocked');
-  if (event.kind === 'storageFull') return phrase(text, 'storageFull', { count: event.count });
-  if (event.kind === 'hint') return hintRecordText(game.content, event);
-  const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
-  const withCaptures = line => captures ? `${line}；${captures}` : line;
-  if (event.kind === 'win' || event.kind === 'wipe') return withCaptures(phrase(text,
-    event.kind === 'win' ? 'encounterWin' : 'wipe', { area: text(event.area), foes: foes(event.foes) }));
-  if (event.kind === 'search') {
-    const found = event.materials?.length ? `，素材 ${event.materials.map(code => text(code)).join('、')}` : '';
-    return phrase(text, 'searchResult', { step: event.step, amount: event.amount, materials: found });
-  }
-  if (event.kind === 'composition') return `${text(event.area)}：${text(event.composition)}`;
-  if (event.kind === 'supply') return phrase(text, 'returnRecord', { area: text(event.area), step: event.step, beats: game.content.table.scrollBeats });
-  if (event.kind === 'flee') return withCaptures(phrase(text, 'flee', { area: text(event.area), step: event.step }));
-  if (event.kind === 'end') {
-    const materials = Object.entries(event.settledMaterials || {}).filter(([, amount]) => amount > 0)
-      .map(([code, amount]) => `${text(code)} ${amount}`).join('、');
-    const materialText = materials ? `，素材 ${materials}` : '';
-    const result = phrase(text, `${event.outcome}Record`, { amount: event.settled, rate: Math.round(event.rate * 100) });
-    const unlocked = event.unlocked ? phrase(text, 'unlockRecord', { cell: cellTitle(game, event.unlocked) }) : '';
-    const line = `${result}${materialText}${unlocked}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
-    return event.outcome === 'retreat' ? withCaptures(line) : line;
-  }
-  return text('searchResult');
-}
-
 function sceneButton(id, label, activate, t, { primary = false, disabled = false } = {}) {
   return Button.new(id).tab_index(0).disabled(disabled).accessibility_label(label)
     .self_start().px(8).py(4).rounded(4).border_1().border_color(t.border)
     .bg(primary && !disabled ? t.solid : t.background)
     .text_color(disabled ? t.muted : primary ? t.solid_foreground : t.foreground)
     .focus(el => el.border_color(t.accent)).cursor_pointer().on_click(activate).child(label);
-}
-function cellTitle(game, cell) {
-  const split = cell.lastIndexOf(':');
-  const zone = split < 0 ? cell : cell.slice(0, split);
-  const layer = split < 0 ? 'normal' : cell.slice(split + 1);
-  return `${game.content.text(zone)}・${/^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer)}`;
 }
 function campPage(game, narrow, view) {
   const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
@@ -440,7 +403,9 @@ export default class Delve extends View {
       (_e, click) => click.spawn(async task => { await dispatchCommand(cmd); task.notify(); }), t, { primary, disabled });
     const button = (cmd, label, primary = false) => commandButton(cmd, label, primary, cmd !== 'openCamp' && !!g.pendingIntervention);
     const activeCell = run?.cell || g.state.cell;
-    page.child(div().text_size(22).child(sceneNarrative(g)));
+    const moment = sceneMoments(g);
+    page.child(div().text_size(22).child(moment.title || sceneNarrative(g)));
+    if (moment.live) page.child(div().text_color(t.accent).child(moment.live));
     if (run) page.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
       const names = g.rules.departureParty(g.state).map(ind => text(ind.sp)).join('、');
@@ -477,12 +442,18 @@ export default class Delve extends View {
         party.child(row().child(div().child(`${name}　${healthText(currentAlly(run, index))}`))
           .child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定')));
       });
-      party.child(note('鎖定後不會被自動換下')).child(div().child(actionText(g)));
+      party.child(note('鎖定後不會被自動換下'));
+      if (!moment.live && !moment.title && g.action?.code !== 'captureSuccess') party.child(div().child(actionText(g)));
       body.child(party);
     }
     records.child(note('最近紀錄'));
     if (!g.records.length) records.child(note(run ? '還沒走完第一步。' : '還沒出發。'));
-    for (const event of g.records.slice(-4)) records.child(div().child(recordText(g, event)));
+    if (moment.pinned) records.child(div().text_color(t.accent).child(recordText(g, moment.pinned)));
+    let slots = moment.pinned ? 3 : 4, start = g.records.length;
+    while (start && slots) if (g.records[--start] !== moment.pinned) slots--;
+    for (let i = start; i < g.records.length; i++) {
+      if (g.records[i] !== moment.pinned) records.child(div().child(recordText(g, g.records[i])));
+    }
     records.child(row().child(journalLink('openJournal', '旅誌 ›', dispatchCommand, t))
       .child(journalLink('openRecords', '全部紀錄 ›', dispatchCommand, t)));
     page.child(body.child(records));
@@ -511,7 +482,6 @@ export default class Delve extends View {
         .child(note(`本局修飾　${run.modifiers?.length
           ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${modifierMultiplier(run.modifiers, table).text}`
           : '無　結算 ×1'}`));
-      if (run.supply) page.child(note(`補給 ${run.supply} 拍`));
     }
     return page;
   }

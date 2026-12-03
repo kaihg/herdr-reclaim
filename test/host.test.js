@@ -6,6 +6,7 @@ import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
+import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -976,4 +977,34 @@ test('旅誌 AC5/7 接縫 B：重開只留兩局各最後 2,000 行；再出發�
   expect(reopened.records[0]).toMatchObject({ run: 3, i: 3 });
   expect(reopened.records.at(-2).outcome).toBe('retreat');
   expect(reopened.records.at(-1).kind).toBe('composition');
+});
+
+test('#102 接縫 B：升級顯示在當步；下一步保留到下次升級，不另寫紀錄或發徽章', async () => {
+  const s = sandbox();
+  const state = createRules(loadContent(searchOnly, theme)).advance(newState(42, searchOnly), 'depart').state;
+  state.run.xp = table.xp.need;
+  s.files.set(save, JSON.stringify({ state }));
+  const game = await s.open();
+  await s.tick();
+  expect(statusNarrative(game)).toContain(theme[table.startArea]);
+  expect(sceneMoments(game).pinned).toBeUndefined();
+  for (let i = 1; i < table.search.actions.length; i++) await s.tick();
+  const first = sceneMoments(game);
+  expect(first.live).toBe('隊伍升到 2 級');
+  expect(readRecords(s.files).map(row => row.kind)).toEqual(['search']);
+  const result = recordText(game, first.pinned);
+  expect(result).toContain('找到');
+  expect(result).toContain(first.live);
+  await s.tick();
+  expect(sceneMoments(game).live).toBe('');
+  expect(recordText(game, sceneMoments(game).pinned)).toBe(result);
+  // More ordinary records than the four normally shown still cannot evict it.
+  for (let i = 0; i < 4 * table.search.actions.length; i++) await s.tick();
+  expect(recordText(game, sceneMoments(game).pinned)).toBe(result);
+  game.state.run.xp = game.rules.xpNeed(2);
+  for (let i = 1; i < table.search.actions.length; i++) await s.tick();
+  expect(sceneMoments(game).live).toBe('隊伍升到 3 級');
+  expect(sceneMoments(game).pinned.id).not.toBe(first.pinned.id);
+  expect(readRecords(s.files).map(row => row.kind)).toEqual(Array(6).fill('search'));
+  expect(s.world.badges).toEqual([]);
 });

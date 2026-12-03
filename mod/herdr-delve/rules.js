@@ -534,11 +534,12 @@ export function createRules({ table, areas }) {
         state.modifiersUnlocked = true;
         events.push({ type: 'record', kind: 'modifiersUnlocked' });
       }
-      const unlocked = new Set([...(state.unlocked || []), ...unlocksAfterClear(table, areas, state.cleared)]);
+      const previouslyUnlocked = state.unlocked || [];
+      const unlocked = new Set([...previouslyUnlocked, ...unlocksAfterClear(table, areas, state.cleared)]);
       state.unlocked = [...unlocked];
       const next = ladder[ladder.indexOf(run.cell) + 1];
       if (firstClear && next) {
-        unlockedCell = next;
+        if (!previouslyUnlocked.includes(next)) unlockedCell = next;
         if (!run.campChanged && state.cell === run.cell) state.cell = next;
       }
     }
@@ -549,6 +550,7 @@ export function createRules({ table, areas }) {
     events.push(record);
     if (catches.missed) events.push({ type: 'record', kind: 'storageFull', count: catches.missed });
     state.run = startRun(state, events);
+    if (state.run) record.nextCell = state.run.cell;
   }
 
   function foesOf(fight, unit) { return fight.units.filter(x => x.alive && x.side !== unit.side); }
@@ -905,8 +907,13 @@ export function createRules({ table, areas }) {
   function win(state, events) {
     const run = state.run, fight = run.cur;
     writeBack(run, fight);
-    events.push({ type: 'record', kind: 'win', step: run.step, area: run.area, actions: fight.t,
-      foes: counts(fight.units.filter(u => u.side === 'enemy')), captures: fight.captures });
+    const record = { type: 'record', kind: 'win', step: run.step, area: run.area, actions: fight.t,
+      foes: counts(fight.units.filter(u => u.side === 'enemy')), captures: fight.captures };
+    if (fight.gatekeeper) {
+      record.gatekeeper = fight.gatekeeper;
+      record.nextArea = run.areas[run.areaIndex + 1];
+    }
+    events.push(record);
     if (fight.gatekeeper) clearStuck(state);
     endStep(state, events);
   }
