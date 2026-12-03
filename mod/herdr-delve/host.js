@@ -117,7 +117,7 @@ export class Expedition {
     runtime.nextRecordId = this.nextRecordId;
     runtime.version++;
     runtime.heartbeat = this.api.now();
-    runtime.error = this.error;
+    runtime.error = this.writeFailed ? null : this.error;
     this.runtimeVersion = runtime.version;
   }
 
@@ -279,7 +279,10 @@ export class Expedition {
         await this.writeRecords(pending);
         this.pendingRecords = null;
         await this.save();
-      } catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
+      } catch (e) {
+        await this.yieldAfterWriteFailure(e);
+        this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`;
+      }
     };
     const pending = this.persisting ? this.persisting.then(persist) : persist();
     this.persisting = pending;
@@ -412,12 +415,36 @@ export class Expedition {
         this.recovered = false;
         this.migrated = false;
       } catch (e) {
-        this.error = `存檔無法寫入：${this.path}：${e.message}`;
+        await this.yieldAfterWriteFailure(e);
       }
     };
     const pending = this.writing ? this.writing.then(write) : write();
     this.writing = pending;
     return pending.finally(() => { if (this.writing === pending) this.writing = null; });
+  }
+
+  async yieldAfterWriteFailure(error) {
+    if (this.runtime.owner !== this) return;
+    this.error = `存檔無法寫入：${this.path}：${error.message}`;
+    this.writeFailed = true;
+    this.runtime.owner = null;
+    this.runtime.heartbeat = 0;
+    this.runtime.error = null;
+    try {
+      const text = await this.api.readTextFile(this.path);
+      const saved = parseSave(text, this.path);
+      if (saved) {
+        this.runtime.state = saved.state;
+        this.runtime.action = saved.action;
+        this.runtime.saveText = text;
+        this.runtime.backupText = this.backup;
+        this.runtime.resting = this.resting;
+        this.previous = text;
+        this.state = saved.state;
+        this.action = saved.action;
+      }
+    } catch {}
+    this.runtime.version++;
   }
 
   async close() {

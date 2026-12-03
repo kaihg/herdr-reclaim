@@ -1,12 +1,44 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { ladderCells } from './ladder.js';
-import { agents, terminals, machines, panes, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
+import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { modifierMultiplier } from './rules.js';
+import { statusLine } from './status.js';
+import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
+
+function commandOnce(game, command) {
+  const runtime = game.runtime;
+  const now = game.api.now();
+  runtime.commandTimes ||= Object.create(null);
+  if (now - (runtime.commandTimes[command] ?? -Infinity) < 2000) return false;
+  runtime.commandTimes[command] = now;
+  return true;
+}
+
+async function openGameTab(game) {
+  const runtime = game.runtime;
+  if (runtime.openingGame) return;
+  runtime.openingGame = true;
+  try {
+    const existing = spaces().flatMap(space => space.tabs).find(tab => tab.name === '主角冒險');
+    if (existing) await exec('herdr-app', ['do', 'tab.select', '--id', existing.id]);
+    else await exec('herdr-app', ['do', 'tab.new', '--name', '主角冒險', '--mod', 'herdr-delve']);
+  } finally { runtime.openingGame = false; }
+}
+
+async function openCampFromStatus(game) {
+  const runtime = game.runtime;
+  if (runtime.openingCamp) return;
+  runtime.openingCamp = true;
+  try {
+    await openGameTab(game);
+    await exec('herdr-app', ['do', 'herdr-delve.openCamp']);
+  } finally { runtime.openingCamp = false; }
+}
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -298,7 +330,8 @@ function campPage(game, narrow, view) {
 }
 
 export default class Delve extends View {
-  init(_props, cx) {
+  init(props, cx) {
+    this.part = modProps()?.part || props?.part || 'game';
     this.narrow = false;
     this.campPage = false;
     this.campSection = null;
@@ -314,10 +347,8 @@ export default class Delve extends View {
     if (checking()) return;
     cx.spawn(async task => {
       await this.game.open((ms, tick) => task.timer.every(ms, async timer => {
-        const rejection = this.game.rejection;
         const changed = await tick();
-        const rejectionChanged = rejection !== this.game.rejection;
-        if (changed && !this.game.closed && (appWindow()?.visible || rejectionChanged)) timer.notify();
+        if (changed && !this.game.closed && appWindow()?.visible) timer.notify();
       }));
       if (!this.game.closed) task.notify();
     });
@@ -326,6 +357,15 @@ export default class Delve extends View {
         const command = await nextCommand();
         const normalized = typeof command === 'string' && command.startsWith('herdr-delve.')
           ? command.slice('herdr-delve.'.length) : command;
+        if (normalized === 'openGame') {
+          if (commandOnce(this.game, normalized)) await openGameTab(this.game);
+          task.notify();
+          continue;
+        }
+        if (normalized === 'openCampFromStatus') {
+          if (commandOnce(this.game, normalized)) await openCampFromStatus(this.game);
+          continue;
+        }
         if (campPageCommand(this, command)) { task.notify(); continue; }
         if (normalized === 'releaseBatch' && requestBatchRelease(this)) { task.notify(); continue; }
         if (this.game.intervene(normalized)) task.notify();
@@ -336,6 +376,7 @@ export default class Delve extends View {
   async close() { await this.game.close(); }
 
   render(cx) {
+    if (this.part === 'status') { appWindow(); return statusLine(this.game, theme()); }
     const g = this.game;
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
     appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.

@@ -554,3 +554,143 @@ test('AC86 接縫 B：修飾 nextCommand 字串在已解鎖時套用並寫入存
   expect(JSON.parse(s.files.get(save)).state.modifiers).toEqual(['noScroll', 'fewerActive']);
   await h.close();
 });
+test('AC3 接縫 B：三拍心跳逾時後唯一活著的 copy 接手', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const owner = new Expedition(s.api);
+    await owner.open(() => {});
+    const follower = new Expedition(s.api);
+    await follower.open(() => {});
+    expect(owner.runtime.owner).toBe(owner);
+    expect(follower.runtime.owner).toBe(owner);
+    s.world.time += 3 * 2000 + 1;
+    expect(follower.claim(s.world.time)).toBe(true);
+    expect(owner.runtime.owner).toBe(follower);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});
+
+test('AC3 接縫 B：推進器 close 讓出後由另一份 copy 接手', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const owner = new Expedition(s.api);
+    await owner.open(() => {});
+    const follower = new Expedition(s.api);
+    await follower.open(() => {});
+    await owner.close();
+    expect(follower.claim(s.world.time)).toBe(true);
+    expect(owner.runtime.owner).toBe(follower);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});
+
+test('AC4 接縫 B：兩份 copy 共用 globalThis，兩個計時器每拍只推進一次', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const first = new Expedition(s.api);
+    await first.open(() => {});
+    const second = new Expedition(s.api);
+    await second.open(() => {});
+    first.intervene('depart');
+    s.world.time += 2000;
+    await Promise.all([first.tick(), second.tick()]);
+    expect(first.state.run).not.toBeNull();
+    s.world.time += 2000;
+    await Promise.all([first.tick(), second.tick()]);
+    expect(first.state.run.action).toBe(1);
+    expect(second.state.run.action).toBe(1);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});
+
+test('AC5 接縫 B：follower 介入由唯一推進器消費一次並持久化', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const owner = new Expedition(s.api);
+    await owner.open(() => {});
+    const follower = new Expedition(s.api);
+    await follower.open(() => {});
+    expect(follower.intervene('depart')).toBe(true);
+    s.world.time += 2000;
+    await Promise.all([owner.tick(), follower.tick()]);
+    expect(owner.state.run).not.toBeNull();
+    expect(owner.pendingIntervention).toBeNull();
+    expect(owner.runtime.queue).toEqual([]);
+    expect(JSON.parse(s.files.get(save)).state.run).not.toBeNull();
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});
+
+test('AC6 接縫 B：內容 CAS 失敗不重試且推進器退位', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const owner = new Expedition(s.api);
+    await owner.open(() => {});
+    await owner.save();
+    const before = s.world.writes.filter(path => path === save).length;
+    const external = JSON.parse(s.files.get(save));
+    external.state.beats = 55;
+    s.files.set(save, JSON.stringify(external));
+    owner.depart();
+    s.world.time += 2000;
+    await owner.tick();
+    expect(owner.runtime.owner).toBeNull();
+    expect(owner.error).toContain('stale snapshot');
+    expect(owner.state.beats).toBe(55);
+    expect(s.world.writes.filter(path => path === save)).toHaveLength(before);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});
+
+test('AC4 接縫 B：reload 接回共享存檔，只重設計時基準、不追趕', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const beforeReload = new Expedition(s.api);
+    await beforeReload.open(() => {});
+    beforeReload.intervene('depart');
+    s.world.time += 2000;
+    await beforeReload.tick();
+    await beforeReload.close();
+    const savedPosition = JSON.parse(s.files.get(save)).state.run;
+    s.world.time += 60000;
+    const afterReload = new Expedition(s.api);
+    await afterReload.open(() => {});
+    expect(afterReload.state.run).toEqual(savedPosition);
+    await afterReload.tick();
+    expect(afterReload.state.run.action).toBe(savedPosition.action);
+    s.world.time += 2000;
+    await afterReload.tick();
+    expect(afterReload.state.run.action).toBe(savedPosition.action + 1);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});

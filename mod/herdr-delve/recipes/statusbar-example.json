@@ -1,0 +1,30 @@
+{
+  "id": "root",
+  "type": "column",
+  "children": [
+    {
+      "id": "tabs-and-status",
+      "type": "row",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": { "weight": 1 },
+          "content": { "mod": "tabs" }
+        },
+        {
+          "id": "delve-status",
+          "type": "block",
+          "size": { "px": 440 },
+          "content": { "mod": "herdr-delve", "props": { "part": "status" } }
+        }
+      ]
+    },
+    {
+      "id": "active-tab",
+      "type": "block",
+      "size": { "weight": 1 },
+      "content": { "tab": "active" }
+    }
+  ]
+}
