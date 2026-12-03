@@ -1,18 +1,28 @@
-export function statusErrorText(message) {
-  if (typeof message !== 'string' || !message) return '';
-  if (message.startsWith('內容表無法載入：')) return message.replace(/[\r\n]+/g, ' ');
+import { pendingInterventionText } from './camp-view.js';
 
-  const paths = [...message.matchAll(/(?:^|[\\/])((?:save|records)\.json(?:\.bak|l)?)/g)];
-  const files = [...new Set(paths.map(([, name]) => name))];
-  const filename = files.join('、') || 'save.json';
-  const writing = message.includes('存檔無法寫入');
-  const readOnly = /目前唯讀|目前為唯讀/.test(message);
-  const reason = /Permission denied|os error 13/i.test(message) ? '權限不足'
-    : /stale snapshot|compare.?and.?swap|\bCAS\b/i.test(message) ? '存檔已變更'
-      : /unexpected token|SyntaxError|JSON/i.test(message) ? '格式錯誤'
-        : /較新版規則|版本不相容/.test(message) ? '版本不相容'
-          : /native|I\/O|讀取失敗/i.test(message) ? 'I/O 失敗'
-            : readOnly ? '唯讀' : writing ? '寫入失敗' : '讀取失敗';
-  const operation = readOnly ? '存檔唯讀' : writing ? '存檔寫入失敗' : '存檔讀取失敗';
-  return `${operation}：${filename}・${reason}`;
+export function statusErrorText(game) {
+  if (!game) return '';
+  if (game.error) return game.error;
+  if (game.writeError) return game.writeError;
+  if (game.readOnly) return game.readOnlyMessage || '存檔由較新版規則建立；目前為唯讀，請使用較新版 mod。';
+  return '';
+}
+
+export function statusNarrative(game) {
+  const error = statusErrorText(game);
+  if (error) return error;
+  if (!game?.state || !game?.content) return '正在讀取冒險…';
+  if (game.pendingIntervention) return pendingInterventionText(game.pendingIntervention);
+
+  const run = game.state.run;
+  if (!run) return '在營地，等你出發';
+  if (game.resting) return `☾ 歇息・${game.content.text(run.area)}（停在這一步中途）`;
+
+  const area = game.content.text(run.area);
+  const split = run.cell.lastIndexOf(':');
+  const zone = game.content.text(split < 0 ? run.cell : run.cell.slice(0, split));
+  const layer = split < 0 ? 'normal' : run.cell.slice(split + 1);
+  const layerName = /^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer);
+  const enemy = run.cur?.kind === 'fight' && run.cur.units.find(unit => unit.side === 'enemy');
+  return `▸ 行進中・${zone}・${layerName}・${area}・第 ${run.step} 步${enemy ? `・與${game.content.text(enemy.sp)}交戰` : ''}`;
 }

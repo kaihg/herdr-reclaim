@@ -6,6 +6,7 @@ import { Expedition } from './host.js';
 import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
+import { statusErrorText } from './status-message.js';
 import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
@@ -378,6 +379,7 @@ export default class Delve extends View {
   render(cx) {
     if (this.part === 'status') { appWindow(); return statusLine(this.game, theme()); }
     const g = this.game;
+    const error = statusErrorText(g);
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
     appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.
     const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10)
@@ -385,8 +387,7 @@ export default class Delve extends View {
         const narrow = size.width < 560;
         if (narrow !== this.narrow) { this.narrow = narrow; sizeCx.notify(); }
       });
-    if (g.error) return page.child(div().child(g.error));
-    if (g.writeError) return page.child(div().child(g.writeError));
+    if (g.error || g.writeError) return page.child(div().child(error));
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const rejection = g.rejection;
     if (rejection && this.rejectionTimer !== rejection) {
@@ -401,7 +402,7 @@ export default class Delve extends View {
     const run = g.state?.run;
     const campActions = campControls(g.state);
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
-    if (g.readOnly) page.child(div().child(g.readOnlyMessage || '存檔由較新版規則建立；目前為唯讀，請使用較新版 mod。'));
+    if (g.readOnly) page.child(div().child(error));
     const text = g.content.text;
     const narrow = this.narrow;
     if (this.campPage) {
