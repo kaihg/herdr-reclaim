@@ -96,7 +96,7 @@
     "z1g3": { "type": 0, "role": "atk", "area": 2, "skills": ["combo", "counter", "haste"] },
     "z1g4": { "type": 0, "role": "atk", "area": 3, "skills": ["heavy", "sweep", "weaken"] }
   },
-  "search": { "actions": ["survey", "sift", "uncover", "gather"], "base": 8, "minFactor": 0.6, "maxFactor": 1.4 },
+  "search": { "actions": ["survey", "sift", "uncover", "gather"], "base": 8, "areaStep": 0.8, "minFactor": 0.6, "maxFactor": 1.4 },
   "combat": {
     "teamSize": 3,
     "regen": 0.3,

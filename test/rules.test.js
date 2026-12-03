@@ -80,6 +80,33 @@ function battle({ skills, role = 'atk', enemies = 1, guardDraw = 0.65, specs, pa
   return started;
 }
 
+function searchAtArea(content, areaIndex) {
+  const { rules, state } = stateAtCell('z1:nightmare', 42, content);
+  state.run.areaIndex = areaIndex;
+  state.run.area = state.run.areas[areaIndex];
+  state.run.plan[0] = 'search';
+  state.rng = 42; // 各區從同一個搜索擲值起算，不含出發時洗牌。
+  return ticks(rules, state, content.table.search.actions.length);
+}
+
+test.each([[0, 16], [1, 28], [2, 40], [3, 53]])(
+  '#95 接縫 A：搜索貨幣按本局區域序 %i 給付 %i', (areaIndex, expected) => {
+    // 種子 42 的抖動為 1.080883…；8 × (1/1.8/2.6/3.4) × 抖動 × 惡夢 1.8，最後才取整。
+    const { state, events } = searchAtArea(shipped, areaIndex);
+    expect(events.find(event => event.kind === 'search').amount).toBe(expected);
+    expect(state.run.gains).toBe(expected);
+  });
+
+test('#95 接縫 A：搜索貨幣讀取內容表的區域序增幅', () => {
+  const content = load(t => { t.search.areaStep = 0.25; });
+  expect(searchAtArea(content, 2).state.run.gains).toBe(23);
+});
+
+test('#95 內容表缺少搜索區域序增幅或型別錯誤時指出對應欄位', () => {
+  expect(() => load(t => { delete t.search.areaStep; })).toThrow('table.search.areaStep：缺欄位');
+  expect(() => load(t => { t.search.areaStep = '0.8'; })).toThrow('table.search.areaStep：需要數字');
+});
+
 test('搜索中途不進帳，完成一步才有一筆收穫', () => {
   const { rules, state: camp } = { rules: createRules(searchOnly), state: newState(42, searchOnly.table) };
   expect(rules.advance(camp, 'beat')).toEqual({ state: camp, events: [] });

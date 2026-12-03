@@ -330,7 +330,8 @@ export function loadContent(table, theme) {
   if (!Object.hasOwn(table.traits, table.starter.trait)) invalid('table.starter.trait', '找不到特質代號');
 
   const s = table.search;
-  fields(s, 'table.search', ['actions', 'base', 'minFactor', 'maxFactor']);
+  fields(s, 'table.search', ['actions', 'base', 'areaStep', 'minFactor', 'maxFactor']);
+  num(s.areaStep, 'table.search.areaStep', { min: 0 });
   list(s.actions, 'table.search.actions').forEach((value, i) => {
     if (!table.actions.includes(value)) invalid(`table.search.actions[${i}]`, '找不到動作代號');
   });

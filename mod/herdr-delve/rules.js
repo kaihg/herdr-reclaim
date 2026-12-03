@@ -422,7 +422,8 @@ export function createRules({ table, areas }) {
       run.action = cur.done;
       return;
     }
-    const amount = Math.round(search.base * (search.minFactor + rand(state) * (search.maxFactor - search.minFactor))
+    const amount = Math.round(search.base * (1 + search.areaStep * run.areaIndex)
+      * (search.minFactor + rand(state) * (search.maxFactor - search.minFactor))
       * (difficultyFor(table, run.difficulty)?.currency || 1));
     run.gains += amount;
     const found = [];
