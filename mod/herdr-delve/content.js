@@ -1,5 +1,6 @@
 import { loreCode, pageCode } from './journal.js';
 import { cellParts, ladderCells } from './ladder.js';
+import { noArt, readArt } from './theme-art.js';
 
 function invalid(path, why) {
   throw new Error(`內容表無法載入：${path}：${why}`);
@@ -53,7 +54,7 @@ function freeze(value) {
   return value;
 }
 
-export function loadContent(table, theme) {
+export function loadContent(table, theme, art = noArt) {
   fields(table, 'table', ['startArea', 'journal', 'hints', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
   fields(table.journal, 'table.journal', ['familiarity', 'recordLimit']);
   const thresholds = list(table.journal.familiarity, 'table.journal.familiarity');
@@ -378,12 +379,13 @@ export function loadContent(table, theme) {
     'buyTalent', 'release', 'releaseBatch', 'keep', 'unkeep']) codes.add(name);
   object(theme, 'theme');
   for (const [key, value] of Object.entries(theme)) {
-    if (!codes.has(key)) invalid(`theme.${key}`, '未知代號');
+    if (key !== 'art' && !codes.has(key)) invalid(`theme.${key}`, '未知代號');
     if (typeof value !== 'string' || !value.trim() || /[\r\n]/.test(value)) invalid(`theme.${key}`, '需要單行文字');
   }
   freeze(table);
   Object.freeze(theme);
-  return Object.freeze({ table, areas: Object.freeze(areas), text: value => Object.hasOwn(theme, value) ? theme[value] : value });
+  return Object.freeze({ table, areas: Object.freeze(areas), art,
+    text: value => value !== 'art' && Object.hasOwn(theme, value) ? theme[value] : value });
 }
 
 export async function readContent(api) {
@@ -399,7 +401,7 @@ export async function readContent(api) {
   }
   const theme = await file('theme');
   try {
-    return loadContent(await file('table'), theme);
+    return loadContent(await file('table'), theme, await readArt(api, theme?.art));
   } catch (error) {
     // The table can be unusable while the theme still has a readable failure message.
     const message = theme?.statusBlocked;

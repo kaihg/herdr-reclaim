@@ -33,6 +33,7 @@ function sandbox(base = searchOnly) {
     },
     agents: () => world.agents, terminals: () => world.terminals, machines: () => world.machines, panes: () => world.panes,
     readTextFile: async p => { if (world.readFailures.has(p)) throw new Error('native read limit'); return files.get(p) ?? null; },
+    readdir: async () => [], // This in-memory home has no artwork.
     writeTextFile: async (p, text, expected) => {
       if ((files.get(p) ?? null) !== expected) throw new Error('stale snapshot');
       files.set(p, text); world.writes.push(p);

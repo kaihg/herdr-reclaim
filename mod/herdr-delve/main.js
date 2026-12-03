@@ -2,6 +2,7 @@ import { View, div } from 'gpui-kit';
 import { Button, h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
+import { readdir } from 'fs/promises';
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campPreparation, campView, individualDetails, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
@@ -322,7 +323,7 @@ export default class Delve extends View {
       this.journalScroll = ScrollHandle.new();
       this.recordsScroll = ScrollHandle.new();
     }
-    this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile, setBadge,
+    this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile, readdir, setBadge,
       now: Date.now, seed: () => Math.floor(Math.random() * 0x100000000),
       prepareDirectory: async path => {
         const r = await exec('mkdir', ['-p', path]);
