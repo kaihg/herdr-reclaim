@@ -5,6 +5,7 @@ import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -48,6 +49,33 @@ function sandbox(base = searchOnly) {
   return { files, world, api, open, restart: () => runtimes.clear(),
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
+
+test('#101 接縫 B：按鈕與宿主命令交替展開、收合同一份細帳，不寫入存檔', async () => {
+  const s = sandbox();
+  const game = await s.open();
+  await game.depart();
+  const saved = s.files.get(save), writes = s.world.writes.length;
+  const view = { part: 'game', game };
+  const receive = command => scenePageCommand(view, command);
+  const control = () => sceneDetailsButton(view, (command, label) => ({ label, click: () => receive(command) }));
+  expect(control().label).toBe('路線與詳細資料 ›');
+  control().click();
+  expect(control().label).toBe('收合詳細資料');
+  expect(receive('toggleDetails')).toBe(true);
+  expect(control().label).toBe('路線與詳細資料 ›');
+  receive('toggleDetails');
+  expect(control().label).toBe('收合詳細資料');
+  control().click();
+  expect(control().label).toBe('路線與詳細資料 ›');
+  for (const hidden of [{ part: 'status' }, { campPage: true }, { journal: { section: 'dex' } }]) {
+    const other = { ...view, ...hidden };
+    scenePageCommand(other, 'toggleDetails');
+    expect(other.sceneDetails).toBe(false);
+  }
+  expect(game.pendingIntervention).toBeFalsy();
+  expect(s.world.writes).toHaveLength(writes);
+  expect(s.files.get(save)).toBe(saved);
+});
 
 test('#100 接縫 B：提示消除不蓋過營地或標記；待出發直到工作開始才換幕', async () => {
   const s = sandbox();

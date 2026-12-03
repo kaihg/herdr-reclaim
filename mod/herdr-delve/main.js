@@ -7,7 +7,7 @@ import { campControls, campPageCommand, campRejectionTarget, campView, pendingIn
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { routeHintSummary, sceneNarrative, statusErrorText, statusNarrative } from './status-message.js';
-import { currentAlly, healthText, stepText } from './scene-info.js';
+import { currentAlly, healthText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { hintRecordText } from './hint-message.js';
 import { journalCommand, journalLink, renderJournal } from './journal-view.js';
 import { phrase } from './theme-text.js';
@@ -364,6 +364,7 @@ export default class Delve extends View {
           continue;
         }
         if (normalized === 'showScene' && this.part === 'status') continue;
+        if (scenePageCommand(this, normalized)) { task.notify(); continue; }
         if (journalCommand(this, normalized)) { task.notify(); continue; }
         if (campPageCommand(this, command)) { task.notify(); continue; }
         if (normalized === 'releaseBatch' && requestBatchRelease(this)) { task.notify(); continue; }
@@ -435,9 +436,9 @@ export default class Delve extends View {
     const { table } = g.content;
     const row = () => div().flex().flex_wrap().items_center().gap(6);
     const note = value => div().text_size(13).text_color(t.muted).child(value);
-    const button = (cmd, label, primary = false) => sceneButton(cmd, label,
-      (_e, click) => click.spawn(async task => { await dispatchCommand(cmd); task.notify(); }), t,
-      { primary, disabled: cmd !== 'openCamp' && !!g.pendingIntervention });
+    const commandButton = (cmd, label, primary = false, disabled = false) => sceneButton(cmd, label,
+      (_e, click) => click.spawn(async task => { await dispatchCommand(cmd); task.notify(); }), t, { primary, disabled });
+    const button = (cmd, label, primary = false) => commandButton(cmd, label, primary, cmd !== 'openCamp' && !!g.pendingIntervention);
     const activeCell = run?.cell || g.state.cell;
     page.child(div().text_size(22).child(sceneNarrative(g)));
     if (run) page.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
@@ -485,8 +486,7 @@ export default class Delve extends View {
     records.child(row().child(journalLink('openJournal', '旅誌 ›', dispatchCommand, t))
       .child(journalLink('openRecords', '全部紀錄 ›', dispatchCommand, t)));
     page.child(body.child(records));
-    page.child(sceneButton('scene-details', this.sceneDetails ? '收合詳細資料' : '路線與詳細資料 ›',
-      (_e, click) => { this.sceneDetails = !this.sceneDetails; click.notify(); }, t));
+    page.child(sceneDetailsButton(this, commandButton));
     if (!this.sceneDetails) return page;
 
     const cells = ladderCells(table, g.content.areas);

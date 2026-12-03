@@ -19,3 +19,15 @@ export function stepText(run, area, text) {
   }
   return `第 ${run.step}／${area.steps} 步`;
 }
+
+const detailsCommand = 'toggleDetails';
+
+export function sceneDetailsButton(view, button) {
+  return button(detailsCommand, view.sceneDetails ? '收合詳細資料' : '路線與詳細資料 ›');
+}
+
+export function scenePageCommand(view, command) {
+  if (command !== detailsCommand) return false;
+  if (view.part !== 'status' && !view.campPage && !view.journal) view.sceneDetails = !view.sceneDetails;
+  return true;
+}
