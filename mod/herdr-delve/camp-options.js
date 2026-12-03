@@ -26,3 +26,11 @@ export function talentCostReason(state, node, text) {
   const gems = node.gems - (state.mats?.R || 0);
   return gems > 0 ? `還差 ${gems} ${text('R')}。` : '';
 }
+
+export function hasBuyableTalent(state, { table, text }) {
+  for (const branch in table.talents) {
+    const node = table.talents[branch][state.talents?.[branch] || 0];
+    if (node && !talentCostReason(state, node, text)) return true;
+  }
+  return false;
+}

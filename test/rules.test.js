@@ -7,6 +7,7 @@ import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
 import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView, pendingInterventionText, talentNodeLines } from '../mod/herdr-delve/camp-view.js';
+import { hasBuyableTalent } from '../mod/herdr-delve/camp-options.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -1372,12 +1373,21 @@ test('AC5 接縫 A：天賦效果套用帶出、回城卷、回復、捕捉、�
   expect(captureBeat({ known: true, talent: 4, traitTier: 2, seed: 65 }).events.some(event => event.code === 'captureSuccess')).toBe(true);
 });
 
-test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示已購天賦', () => {
+test('#104 接縫 A：目錄只提示真正買得起的下一個天賦，買滿就不提示', () => {
   const view = { campPage: true, campSection: null };
   expect(campPageCommand(view, 'herdr-delve.campSection:talents')).toBe(true);
   const state = newState(855, shipped.table);
+  for (const [branch, nodes] of Object.entries(shipped.table.talents)) state.talents[branch] = nodes.length;
   state.talents.team = 1;
-  expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
+  const node = shipped.table.talents.team[1];
+  state.currency = node.currency;
+  state.mats[node.material] = node.amount;
+  expect(hasBuyableTalent(state, shipped)).toBe(false);
+  state.mats.R = node.gems;
+  expect(hasBuyableTalent(state, shipped)).toBe(true);
+  const bought = createRules(shipped).advance(state, 'buyTalent:team');
+  expect(bought.state.talents.team).toBe(2);
+  expect(hasBuyableTalent(bought.state, shipped)).toBe(false);
 });
 test('AC6 UI：天賦購買的按鈕與待生效提示共用完整文案', () => {
   expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 正在購買天賦…');

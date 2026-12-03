@@ -8,6 +8,7 @@ import { blockedNarrative, gameScene, statusMarkers, statusNarrative } from '../
 import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
+import { campPageCommand, campPreparation, campView } from '../mod/herdr-delve/camp-view.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -62,6 +63,32 @@ test('#103 接縫 B：待發名單與地點來自下局，工作開始才離營�
   s.world.agents = []; for (let i = 0; i < 4; i++) await s.tick();
   expect(gameScene(h)).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
   h.intervene('retreat'); await s.tick(); expect(h.state.run).toBeNull();
+});
+
+test('#104 接縫 B：瀏覽與收合不改下局、前線或存檔；出發只在待發可用', async () => {
+  const s = sandbox(), state = newState(104, table);
+  state.cleared = ['z1:normal', 'z1:nightmare'];
+  state.unlocked.push('z1:nightmare', 'z1:hell');
+  state.cell = 'z1:nightmare';
+  s.files.set(save, JSON.stringify({ state }));
+  const h = await s.open(), view = { campPage: true, campSection: null };
+  const before = s.files.get(save);
+  const command = cmd => campPageCommand(view, `herdr-delve.${cmd}`);
+  const prep = () => campPreparation(h);
+  expect(prep()).toEqual({ destination: `${theme.z1}・${theme.nightmare}`, party: theme[table.starter.species], canDepart: true });
+  command('selectCamp:next');
+  command('toggleCampLadder'); command('selectLayer:normal');
+  const browsing = campView(h.state, table, h.content.areas, view.campLayer);
+  expect(browsing.rows[0]).toMatchObject({ cell: 'z1:normal', cleared: true, nextRun: false });
+  expect(browsing.frontier).toBe('z1:hell');
+  expect(prep().destination).toBe(`${theme.z1}・${theme.nightmare}`);
+  command('toggleCampLadder');
+  expect(view).toMatchObject({ fullLadder: false, campLayer: null });
+  expect(s.files.get(save)).toBe(before);
+  h.intervene('depart'); expect(prep().canDepart).toBe(false);
+  await s.tick();
+  expect(h.state.run.cell).toBe('z1:nightmare');
+  expect(prep().canDepart).toBe(false);
 });
 
 test('#103 接縫 B：多人帶出移除、購買升階及放生後，回饋仍對應原列', async () => {

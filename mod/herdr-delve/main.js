@@ -3,8 +3,8 @@ import { Button, h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campControls, campPageCommand, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
-import { amountText, carriedRelease, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
+import { campControls, campPageCommand, campPreparation, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
+import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
 import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
@@ -79,27 +79,21 @@ function campPage(game, narrow, view) {
   const multiplier = modifierMultiplier(modifiers, game.content.table).text;
   const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(ladderCells(game.content.table, game.content.areas)[0]);
   const menu = [
-    ['next', '下一局', cellTitle(game, state.cell)],
+    ['next', '改選下一局', '›'],
     ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · ×${multiplier}` : '通關第一格後開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
-    ['talents', '天賦樹', `${Object.values(state.talents || {}).reduce((sum, value) => sum + (Number(value) || 0), 0)} 項已購`],
+    ['talents', '天賦樹', !game.readOnly && !game.pendingIntervention && hasBuyableTalent(state, game.content) ? '有可購買的天賦 ›' : '›'],
     ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
   ];
-  const select = key => dispatchCommand(`selectCamp:${key}`);
-  const item = (key, title, summary) => {
-    const selected = (view.campSection || 'next') === key;
-    return div().id(`camp:${key}`).p(8).rounded(4).bg(selected ? t.surface : t.background)
-      .cursor_pointer().on_click((_e, click) => click.spawn(task => { if (select(key)) task.notify(); }))
-      .child(`${title}　${summary}`);
-  };
-  page.child(div().flex().justify_between()
-    .child(div().text_size(20).child('營地'))
-    .child(div().px(8).py(4).cursor_pointer().on_click((_e, click) => click.spawn(task => {
-      dispatchCommand('closeCamp'); task.notify();
-    }))
-      .child('‹ 主畫面')));
-  page.child(div().text_color(t.muted).child(game.readOnly || !run ? gameScene(game)
-    : `這一局：${cellTitle(game, run.cell)}；改動只影響下一局。`));
+  const link = (cmd, label, selected = false) => journalLink(cmd, label, dispatchCommand, t, selected);
+  const section = view.campSection;
+  const inside = narrow && section;
+  const heading = inside ? `營地 › ${menu.find(row => row[0] === section)[1]}` : '營地';
+  page.child(v_flex().gap(2)
+    .child(div().text_size(20).child(heading))
+    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 返回冒險')));
+  if (game.readOnly || game.pendingIntervention === 'depart') page.child(div().text_color(t.muted).child(gameScene(game)));
+  else if (run) page.child(div().child('這一局照常前進；以下只影響下一局'));
   const now = Date.now(), receipt = game.runtime.campReceipt;
   const control = (command, label, reason = '') => {
     const el = div().self_start().px(6).py(3).text_color(reason || game.readOnly || game.pendingIntervention ? t.muted : t.foreground).child(label);
@@ -111,7 +105,7 @@ function campPage(game, narrow, view) {
     if (message || reason) parent.child(div().text_color(message ? t.accent : t.muted).child(message || reason));
   };
   const selectedContent = () => {
-    const section = view.campSection || 'next';
+    // All section navigation goes through campPageCommand.
     if (section === 'carry' || section === 'storage') {
       const out = v_flex().gap(8);
       const carry = new Set(state.carry);
@@ -203,55 +197,55 @@ function campPage(game, narrow, view) {
       return out;
     }
 
-    if (section !== 'next') return div().child(`${menu.find(row => row[0] === section)?.[1]}：此票尚未實作`);
-    const model = campView(state, game.content.table, game.content.areas, view.campLayer);
-    const frontier = model.frontier;
-    const out = v_flex().gap(8);
-    out.child(div().text_color(t.muted).child(`下一局與這一局${model.sameAsRun ? '相同' : '不同'}；前線：${cellTitle(game, frontier)}；首次通關後前往：${cellTitle(game, model.nextCell)}`));
-    const layerTabs = h_flex().gap(6).flex_wrap();
-    for (const layer of model.layers) {
-      const tag = layer.allCleared ? ' ✓' : !layer.allUnlocked ? ' 🔒' : layer.selected ? ' •' : '';
-      layerTabs.child(div().px(8).py(5).rounded(4).bg(view.campLayer === layer.code ? t.accent : t.surface)
-        .text_color(view.campLayer === layer.code ? t.solid_foreground : t.foreground).cursor_pointer()
-        .on_click((_e, click) => click.spawn(task => {
-          dispatchCommand(`selectLayer:${layer.code}`); task.notify();
-        }))
-        .child(`${/^affix\d+$/.test(layer.code) ? `詞綴層 ${layer.code.slice(5)}` : text(layer.code)} ${layer.cleared}/${layer.total}${tag}`));
+    const layer = view.campLayer ?? state.cell.split(':')[1];
+    const model = campView(state, game.content.table, game.content.areas, layer);
+    const layerTitle = code => /^affix\d+$/.test(code) ? `詞綴層 ${code.slice(5)}` : text(code);
+    const out = v_flex().gap(6);
+    out.child(div().text_size(16).child(`已選：${cellTitle(game, state.cell)}`));
+    out.child(div().child(`正在查看：${layerTitle(layer)}`));
+    if (run) out.child(div().text_color(t.muted).child(`目前：${cellTitle(game, run.cell)}`));
+    out.child(div().text_color(t.muted).child(`前線：${cellTitle(game, model.frontier)}`));
+    const next = model.cells[model.cells.indexOf(model.frontier) + 1];
+    if (next && !state.unlocked.includes(next)) out.child(div().text_color(t.muted).child(`首次通關前線後可解鎖：${cellTitle(game, next)}`));
+    out.child(link('toggleCampLadder', view.fullLadder ? '收合完整難度階梯' : '查看完整難度階梯'));
+    if (view.fullLadder) {
+      const tabs = h_flex().gap(4).flex_wrap();
+      for (const entry of model.layers) tabs.child(link(`selectLayer:${entry.code}`, layerTitle(entry.code), layer === entry.code));
+      out.child(tabs);
     }
-    out.child(layerTabs);
     for (const entry of model.rows) {
-      const cell = entry.cell, zone = entry.zone;
+      const cell = entry.cell;
       const unlocked = entry.unlocked;
       const clearedCell = entry.cleared;
       const previous = entry.required;
-      const status = clearedCell ? '已通關（重刷）' : entry.frontier ? '前線' : unlocked ? '已解鎖' : `未解鎖（先通關 ${cellTitle(game, previous)}）`;
-      const marker = `${entry.inRun ? '▸ 這一局 ' : ''}${entry.nextRun ? '下一局 ' : ''}`;
+      const status = clearedCell ? '已通關（可重刷）' : unlocked ? '已解鎖' : '未解鎖';
       const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
-      row.child(div().child(`${text(zone)}・${/^affix\d+$/.test(view.campLayer) ? `詞綴層 ${view.campLayer.slice(5)}` : text(view.campLayer)}　${status}　${marker}`));
+      row.child(div().child(`${cellTitle(game, cell)}　${status}`));
       const reason = entry.inRun ? '這一局的格子不能更改；改選其他已解鎖格子只影響下一局' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
       row.child(control(`setCell:${cell}`, entry.nextRun ? '已選為下一局' : '選為下一局', reason));
       response(row, `setCell:${cell}`, '已選為下一局', reason);
       out.child(row);
     }
-    if (!run) {
-      out.child(control('depart', '出發'));
-    }
     return out;
   };
-  const directory = v_flex().gap(4);
-  for (const [key, title, summary] of menu) directory.child(item(key, title, summary));
-  if (narrow && view.campSection === null) {
-    page.child(directory);
-    return page;
-  }
+  const directory = v_flex().self_start().gap(4);
+  for (const [key, title, summary] of menu) directory.child(link(`selectCamp:${key}`, `${title} ${summary}`, section === key));
+  const preparation = () => {
+    const prep = campPreparation(game);
+    const panel = v_flex().gap(5).p(8).rounded(4).bg(t.surface)
+      .child(div().text_size(16).child('準備下一局'))
+      .child(div().child(`下一局：${prep.destination}`))
+      .child(div().child(`帶出：${prep.party}`));
+    if (prep.canDepart) panel.child(link('depart', '出發'));
+    return panel;
+  };
   if (narrow) {
-    page.child(div().cursor_pointer().on_click((_e, click) => click.spawn(task => {
-      dispatchCommand('backCamp'); task.notify();
-    }))
-      .child('‹ 營地'));
-    page.child(selectedContent());
+    if (section) page.child(selectedContent());
+    else page.child(preparation()).child(directory);
   } else {
-    page.child(h_flex().gap(12).child(directory).child(selectedContent()));
+    const right = v_flex().flex_1().gap(10).child(preparation());
+    if (section) right.child(selectedContent());
+    page.child(h_flex().items_start().gap(12).child(directory).child(right));
   }
   return page;
 }
@@ -262,7 +256,8 @@ export default class Delve extends View {
     this.narrow = false;
     this.campPage = false;
     this.campSection = null;
-    this.campLayer = 'normal';
+    this.campLayer = null;
+    this.fullLadder = false;
     this.releaseBatchTimer = null;
     if (this.part !== 'status') {
       this.sceneScroll = ScrollHandle.new();

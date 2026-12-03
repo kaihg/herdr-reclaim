@@ -1,5 +1,15 @@
 import { ladderCells } from './ladder.js';
 import { modifierMultiplier } from './rules.js';
+import { cellTitle } from './scene-results.js';
+
+export function campPreparation(game) {
+  const { state, rules, content } = game;
+  return {
+    destination: cellTitle(game, state.cell),
+    party: rules.departureParty(state).map(ind => content.text(ind.sp)).join('、'),
+    canDepart: !game.readOnly && !state.run && !game.pendingIntervention,
+  };
+}
 
 export function campView(state, table, areas, layer) {
   const modifiers = state.modifiers || [];
@@ -123,11 +133,21 @@ export function campPageCommand(view, command) {
     const section = sectionCommand[1];
     if (!campSections.has(section)) return false;
     view.campSection = campSectionAfter(view.campSection, 'select', section);
+    if (section === 'next') {
+      view.campLayer = null;
+      view.fullLadder = false;
+    }
+    return true;
+  }
+  if (action === 'toggleCampLadder' && view.campPage && view.campSection === 'next') {
+    view.fullLadder = !view.fullLadder;
+    if (!view.fullLadder) view.campLayer = null;
     return true;
   }
   if (action.startsWith('selectLayer:')) {
     const layer = action.slice('selectLayer:'.length);
     if (!campLayers.has(layer)) return false;
+    view.fullLadder = true;
     view.campLayer = layer;
     return true;
   }
