@@ -11,8 +11,8 @@ export function statusErrorText(game) {
 
 export function routeHintSummary(state) {
   return [
-    state?.stuck?.on ? '⚑ 卡關：連續死亡，未超越這段最遠進度' : '',
-    state?.farm?.on ? '↻ 重刷：連續重刷前線以下的已通關格子' : '',
+    state?.stuck?.on ? '⚑ 卡關：到營地調整帶出' : '',
+    state?.farm?.on ? '↻ 重刷：可在營地查看前線' : '',
   ].filter(Boolean).join('　');
 }
 
@@ -27,11 +27,15 @@ export function statusMarkers(game) {
 export function statusNarrative(game, capacity = 28) {
   if (statusErrorText(game)) return game.content ? game.content.text('statusBlocked') : game.playerError || 'statusBlocked';
   if (!game?.state || !game.content) return '正在讀取冒險…';
+  const pending = game.pendingIntervention;
+  if (pending && pending !== 'depart' && pending !== 'hintSeen') return pendingInterventionText(pending);
+  return sceneNarrative(game, capacity);
+}
+
+export function sceneNarrative(game, capacity = Infinity) {
   const { text } = game.content;
   const { run } = game.state;
-  const pending = game.pendingIntervention;
-  if (pending === 'depart') return text('statusReady');
-  if (pending && pending !== 'hintSeen') return pendingInterventionText(pending);
+  if (game.pendingIntervention === 'depart') return text('statusReady');
   if (!run) return phrase(text, 'statusCamp');
   const area = text(run.area);
   if (game.resting) return phrase(text, 'statusRest', { area });

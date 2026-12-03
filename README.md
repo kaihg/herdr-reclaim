@@ -10,6 +10,7 @@ herdr 裡的文字放置遊戲。有 agent 工作時，主角帶著夥伴冒險�
 
 1. 在 herdr 顯示想放狀態列的 layout。請你的 agent：「依 herdr 的 add 流程和 [RECIPE.md](RECIPE.md) 安裝 [herdr-delve](https://github.com/kaihg/herdr-reclaim)，只放進現在這份 layout。」**安裝時**由 agent 複製 mod 檔案，並修改目標 layout 的 JSON；若是內建版，要先取得你的同意才建立並切到個人副本。
 2. 在已開啟的 space 點狀態列文字，或在指令面板選「主角冒險：遊戲 tab」。第一次會停在營地，按「出發」。要調整下一局，選「主角冒險：營地頁」。
+3. 遊戲 tab 先顯示當下場景。回城卷、撤退和預約都在隊伍上方；要看精確血量、經驗或這一局找到的貨幣，展開「路線與詳細資料」。
 
 終端也能開啟這兩個入口：
 

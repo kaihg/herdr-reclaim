@@ -1,0 +1,21 @@
+// 遭遇結束才寫回隊伍；捕捉換下舊夥伴時，同一位置最後加入的才是現役個體。
+export function currentAlly(run, index) {
+  const units = run.cur?.units;
+  if (units) for (let i = units.length - 1; i >= 0; i--) {
+    if (units[i].side === 'ally' && units[i].member === index) return units[i];
+  }
+  return run.team[index];
+}
+
+export function healthText({ hp, maxHp }) {
+  return hp <= 0 ? '倒下' : hp * 2 <= maxHp ? '重傷' : '血量充足';
+}
+
+export function stepText(run, area, text) {
+  const gate = run.cur?.units?.find(unit => unit.side === 'enemy' && unit.gatekeeper);
+  if (gate) return `守門者：${text(gate.sp)}`;
+  if (!run.complete && !run.cur && !run.supply && run.step === area.steps) {
+    return `已走 ${run.step - 1} 步，下一步是守門者`;
+  }
+  return `第 ${run.step}／${area.steps} 步`;
+}

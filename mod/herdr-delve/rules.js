@@ -193,17 +193,24 @@ export function createRules({ table, areas }) {
 
   function xpNeed(level) { return Math.round(table.xp.need * Math.pow(level, table.xp.power)); }
 
+  function departureParty(state) {
+    const limit = Math.min(carryLimit(state), teamLimit(state));
+    const party = [];
+    for (const ind of state.storage) {
+      if (state.carry.includes(ind.id)) party.push(ind);
+      if (party.length === limit) break;
+    }
+    return party;
+  }
+
   function startRun(state, events = []) {
     const cell = state.cell || `${/^([a-z]\d+)a\d+$/.exec(table.startArea)?.[1] || 'z1'}:normal`;
     const [zone, difficulty] = cellParts(cell);
     const selectedAreas = areasFor(cell);
     if (!selectedAreas.length) return null;
-    const ids = new Set(state.carry);
     const modifiers = Array.isArray(state.modifiers) ? state.modifiers : [];
     const formation = { talents: { ...state.talents }, modifiers };
-    const carried = state.storage.filter(ind => ids.has(ind.id)).slice(0,
-      Math.min(carryLimit(formation), teamLimit(formation)));
-    const team = carried.map(ind => {
+    const team = departureParty(state).map(ind => {
       const st = stats(1, ind.sp, ind.trait, false, formation, ind.affix);
       return { id: ind.id, sp: ind.sp, trait: ind.trait, affix: ind.affix ?? null,
         skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
@@ -1005,6 +1012,6 @@ export function createRules({ table, areas }) {
     } else beat(next, events);
     return { state: next, events };
   }
-  return { advance, stats, typeMult, xpNeed, score: speciesScore,
+  return { advance, stats, typeMult, xpNeed, departureParty, score: speciesScore,
     releaseBatchCount: state => batchReleaseIds(state).length };
 }

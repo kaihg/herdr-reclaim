@@ -1664,7 +1664,7 @@ test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續
   expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關 ↻ 重刷']);
   game.resting = true;
   expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關 ↻ 重刷']);
-  expect(routeHintSummary(game.state)).toBe('⚑ 卡關：連續死亡，未超越這段最遠進度　↻ 重刷：連續重刷前線以下的已通關格子');
+  expect(routeHintSummary(game.state)).toBe('⚑ 卡關：到營地調整帶出　↻ 重刷：可在營地查看前線');
 });
 test('#100 接縫 A：同場連續出手維持敵名，從步間進入遭遇才換句', () => {
   const { rules, state } = battle({ skills: ['heavy', 'combo', 'sweep'] });
