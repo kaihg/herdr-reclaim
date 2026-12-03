@@ -11,6 +11,16 @@ export function healthText({ hp, maxHp }) {
   return hp <= 0 ? '倒下' : hp * 2 <= maxHp ? '重傷' : '血量充足';
 }
 
+// The bar uses the simulation's fractional HP; only its accompanying number is rounded.
+export function hpRatio({ hp, maxHp }) {
+  return Math.max(0, Math.min(1, hp / maxHp));
+}
+
+export function hpText({ hp, maxHp }) {
+  const remaining = hp > 0 ? Math.max(1, Math.round(hp)) : 0;
+  return `血量 ${remaining}／${Math.round(maxHp)}`;
+}
+
 export function stepText(run, area, text) {
   const gate = run.cur?.units?.find(unit => unit.side === 'enemy' && unit.gatekeeper);
   if (gate) return `守門者：${text(gate.sp)}`;

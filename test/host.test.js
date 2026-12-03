@@ -55,6 +55,29 @@ function sandbox(base = searchOnly) {
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
 
+test('#111 接縫 B：捕捉當拍與下一拍皆有動作；同場捕捉另列、狀態列與紀錄不隨攻擊改變', async () => {
+  const s = sandbox(table), rules = createRules(loadContent(table, theme));
+  const departed = rules.advance(newState(42, table), 'depart').state;
+  departed.run.plan[0] = 'fight';
+  const state = rules.advance(departed, 'beat').state;
+  state.captureRng = 0;
+  state.run.cur.units.find(u => u.side === 'enemy').hp = 1;
+  s.files.set(save, JSON.stringify({ state }));
+  const game = await s.open();
+  await s.tick();
+  expect(sceneMoments(game).action).toBe(`捕捉成功：${theme.z1s02}`);
+  const live = sceneMoments(game).live, status = statusNarrative(game);
+  expect(live).toContain('加入隊伍');
+  await s.tick();
+  expect(sceneMoments(game).action).toBe(`${theme.z1s02} 擺出架勢。`);
+  expect(sceneMoments(game).live).toBe(live);
+  expect(statusNarrative(game)).toBe(status);
+  expect(readRecords(s.files)).toEqual([]);
+  s.world.agents = [];
+  for (let i = 0; i < 4; i++) await s.tick();
+  expect(sceneMoments(game).action).toBe('');
+});
+
 test('#103 接縫 B：待發名單與地點來自下局，工作開始才離營，歇息仍可撤退', async () => {
   const s = sandbox(), h = await s.open();
   s.world.agents = [];
@@ -1236,9 +1259,11 @@ test('#102 接縫 B：升級顯示在當步；下一步保留到下次升級，�
   await s.tick();
   expect(statusNarrative(game)).toContain(theme[table.startArea]);
   expect(sceneMoments(game).pinned).toBeUndefined();
+  expect(sceneMoments(game).action).toBe(theme.survey.replace('{hero}', theme.hero));
   for (let i = 1; i < table.search.actions.length; i++) await s.tick();
   const first = sceneMoments(game);
   expect(first.live).toBe('隊伍升到 2 級');
+  expect(first.action).toBe(theme.gather.replace('{hero}', theme.hero));
   expect(readRecords(s.files).map(row => row.kind)).toEqual(['search']);
   const result = recordText(game, first.pinned);
   expect(result).toContain('找到');

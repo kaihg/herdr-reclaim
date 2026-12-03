@@ -10,11 +10,10 @@ import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from './status-message.js';
-import { currentAlly, healthText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
+import { currentAlly, healthText, hpRatio, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { journalCommand } from './journal-reading.js';
 import { importantLine, journalLink, renderJournal } from './journal-view.js';
-import { phrase } from './theme-text.js';
 import { props as modProps } from 'herdr';
 
 
@@ -35,25 +34,16 @@ async function openGameTab(game, destination) {
   } finally { runtime.openingGame = false; }
 }
 
-
-function hp(unit) {
-  const remaining = unit.hp > 0 ? Math.max(1, Math.round(unit.hp)) : 0;
-  return `血量 ${remaining}／${Math.round(unit.maxHp)}`;
+function encounterRow(unit, name, t) {
+  const down = unit.hp <= 0;
+  const width = 48;
+  const track = h_flex().flex_none().w(width).h(6).bg(t.border)
+    .child(div().w(width * hpRatio(unit)).h_full().bg(unit.side === 'ally' ? t.ansi2 : t.ansi1));
+  return h_flex().items_center().gap(4).text_size(13).text_color(down ? t.muted : t.foreground)
+    .child(div().child(name)).child(track).child(div().child(`${hpText(unit)}${down ? '　倒下' : ''}`));
 }
 
 const traitTiers = ['尋常', '出眾', '卓越'];
-
-function actionText(game) {
-  const action = game.action;
-  if (!action) return phrase(game.content.text, 'idleAction');
-  const text = game.content.text;
-  if (typeof action === 'string') return phrase(text, action);
-  return phrase(text, action.code, {
-    actor: action.actor && text(action.actor), target: action.target && text(action.target),
-    value: Math.max(0, Math.round(action.value)), level: action.level, count: action.count,
-    traitTier: action.traitTier, trait: action.trait && text(action.trait), shiny: action.shiny ? '✨' : '',
-  });
-}
 
 function sceneButton(id, label, activate, t, { primary = false, disabled = false } = {}) {
   return Button.new(id).tab_index(0).disabled(disabled).accessibility_label(label)
@@ -390,7 +380,12 @@ export default class Delve extends View {
     const page = v_flex().id('delve').size_full().bg(t.background).text_color(t.foreground).p(16).gap(10)
       .on_size_change((size, sizeCx) => {
         const narrow = size.width < 560;
-        if (narrow !== this.narrow) { this.narrow = narrow; sizeCx.notify(); }
+        const short = narrow && size.height < 360;
+        if (narrow !== this.narrow || short !== this.shortScene) {
+          this.narrow = narrow;
+          this.shortScene = short;
+          sizeCx.notify();
+        }
       });
     if (!this.campPage || error) {
       const scroll = this.journal?.section === 'records' ? this.recordsScroll : this.journal ? this.journalScroll : this.sceneScroll;
@@ -441,8 +436,11 @@ export default class Delve extends View {
     const button = (cmd, label, primary = false) => commandButton(cmd, label, primary, cmd !== 'openCamp' && (g.readOnly || !!g.pendingIntervention));
     const activeCell = run?.cell || g.state.cell;
     const moment = sceneMoments(g);
+    const fight = run?.cur?.kind === 'fight' ? run.cur : null;
+    const compactFight = fight && this.shortScene;
+    if (narrow && fight) page.p(compactFight ? 6 : 8).gap(compactFight ? 2 : 4);
     page.child(div().text_size(22).child((!g.readOnly && moment.title) || gameScene(g)));
-    if (moment.live) page.child(div().text_color(t.accent).child(moment.live));
+    if (moment.live && !fight) page.child(div().text_color(t.accent).child(moment.live));
     if (run) page.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
       page.child(note(cellTitle(g, activeCell)));
@@ -456,10 +454,11 @@ export default class Delve extends View {
     if (campActions.campPage) controls.child(button('openCamp', '開啟營地頁'));
     if (run) controls.child(button('retreat', '撤退'));
     page.child(controls);
-    if (run) {
-      if (run.pendingRetreat) page.child(row().child(note('已預約：到下一位守門者前撤退')).child(button('cancelRetreat', '取消')));
-      else page.child(button('reserveRetreat', '預約到下一位守門者前撤退'));
-    }
+    const booking = run && (run.pendingRetreat
+      ? row().child(note('已預約：到下一位守門者前撤退')).child(button('cancelRetreat', '取消'))
+      : button('reserveRetreat', '預約到下一位守門者前撤退'));
+    // In a short encounter pane, keep immediate retreat above the units and defer the reservation.
+    if (booking && !compactFight) page.child(booking);
     if (g.pendingIntervention && !['hintSeen', 'depart'].includes(g.pendingIntervention)) {
       page.child(note(pendingInterventionText(g.pendingIntervention)));
     }
@@ -469,16 +468,39 @@ export default class Delve extends View {
     const records = section();
     if (run) {
       const party = section();
-      const ordinary = run.cur?.units?.filter(unit => unit.side === 'enemy' && !unit.gatekeeper) || [];
-      if (ordinary.length) party.child(note(`遭遇：${ordinary.map(unit => text(unit.sp)).join('、')}`));
-      party.child(div().child(`夥伴　·　隊伍 ${run.level} 級`));
+      if (compactFight) party.line_height('17px').gap(2);
+      const group = () => v_flex().gap(compactFight ? 0 : 2);
+      const allies = group().child(div().child(`夥伴　·　隊伍 ${run.level} 級`));
       run.team.forEach((member, index) => {
         const name = text(member.sp) + (member.trait ? `・${text(member.trait)}` : '');
-        party.child(row().child(div().child(`${name}　${healthText(currentAlly(run, index))}`))
-          .child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定')));
+        const unit = currentAlly(run, index);
+        const memberRow = fight ? encounterRow(unit, name, t) : row().child(div().child(`${name}　${healthText(unit)}`));
+        allies.child(memberRow.child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定')));
       });
+      if (fight) {
+        const groups = narrow ? v_flex().gap(4) : h_flex().items_start().gap(12);
+        if (!narrow) {
+          // Keep both groups on one line; let the records wrap below them at medium widths.
+          body.flex_wrap();
+          party.min_w(510);
+          records.min_w(220);
+        }
+        const foes = group();
+        const gate = fight.units.find(unit => unit.side === 'enemy' && unit.gatekeeper);
+        if (gate) foes.child(div().child('守門者')).child(encounterRow(gate, text(gate.sp), t));
+        let first = true;
+        for (const unit of fight.units) {
+          if (unit.side !== 'enemy' || unit.gatekeeper) continue;
+          if (first) foes.child(div().child('遭遇'));
+          first = false;
+          foes.child(encounterRow(unit, text(unit.sp), t));
+        }
+        party.child(groups.child(allies).child(foes));
+      } else party.child(allies);
+      if (moment.action) party.child(div().bg(t.chrome).px(6).py(1).text_size(14).font_semibold().child(`› ${moment.action}`));
+      if (moment.live && fight) party.child(div().text_color(t.accent).child(moment.live));
+      if (compactFight) party.child(booking);
       party.child(note('鎖定後不會被自動換下'));
-      if (!g.readOnly && !g.resting && !moment.live && !moment.title && g.action?.code !== 'captureSuccess') party.child(div().child(actionText(g)));
       body.child(party);
     }
     records.child(note('最近紀錄'));
@@ -507,7 +529,7 @@ export default class Delve extends View {
         .child(div().child(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
       const detail = (unit, name) => {
         const affixes = unit.affixes?.length ? `　詞綴：${unit.affixes.map(text).join('、')}` : '';
-        page.child(note(`${name}　${hp(unit)}${affixes}`));
+        page.child(note(`${name}　${hpText(unit)}${affixes}`));
       };
       run.team.forEach((member, i) => detail(currentAlly(run, i), `${text(member.sp)}${member.trait ? `・${text(member.trait)}` : ''}`));
       for (const unit of run.cur?.units || []) {

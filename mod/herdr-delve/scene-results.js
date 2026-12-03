@@ -9,6 +9,17 @@ export function cellTitle(game, cell) {
   return `${game.content.text(zone)}・${/^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer)}`;
 }
 
+function actionText(game) {
+  const { action, content: { text } } = game;
+  if (!action) return phrase(text, 'idleAction');
+  if (typeof action === 'string') return phrase(text, action);
+  return phrase(text, action.code, {
+    actor: action.actor && text(action.actor), target: action.target && text(action.target),
+    value: Math.max(0, Math.round(action.value)), level: action.level, count: action.count,
+    traitTier: action.traitTier, trait: action.trait && text(action.trait), shiny: action.shiny ? '✨' : '',
+  });
+}
+
 function captureText(text, capture) {
   const success = phrase(text, 'captureSuccess', { target: text(capture.sp), shiny: capture.shiny ? ' ✨ 異色' : '' });
   const trait = capture.trait ? `（${text(capture.trait)}）` : '';
@@ -81,8 +92,9 @@ export function importantRecord(row) {
 // latest important row then stays pinned; ordinary steps cannot evict it.
 export function sceneMoments(game) {
   const { run } = game.state, text = game.content.text;
+  const action = run && !game.readOnly && !game.resting ? actionText(game) : '';
   const capture = run?.cur?.captures?.at(-1);
-  if (capture) return { live: captureText(text, capture) };
+  if (capture) return { action, live: captureText(text, capture) };
   let betweenSteps = !!run && !run.cur;
   for (let i = game.records.length - 1; i >= 0; i--) {
     const row = game.records[i];
@@ -90,9 +102,9 @@ export function sceneMoments(game) {
       const live = [];
       if (betweenSteps && row.kind !== 'end' && row.captures?.length) live.push(captureText(text, row.captures[0]));
       if (betweenSteps && row.level) live.push(phrase(text, 'levelUp', { level: row.level }));
-      return { pinned: row, title: betweenSteps && !game.resting ? outcomeTitle(game, row) : '', live: live.join('；') };
+      return { action, pinned: row, title: betweenSteps && !game.resting ? outcomeTitle(game, row) : '', live: live.join('；') };
     }
     if (['win', 'wipe', 'flee', 'search', 'end'].includes(row.kind)) betweenSteps = false;
   }
-  return {};
+  return { action };
 }

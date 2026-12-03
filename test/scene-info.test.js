@@ -1,4 +1,5 @@
-import { currentAlly, healthText, stepText } from '../mod/herdr-delve/scene-info.js';
+import { currentAlly, healthText, hpRatio, hpText, stepText } from '../mod/herdr-delve/scene-info.js';
+import { sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { sceneNarrative, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import { createRules, newState } from '../mod/herdr-delve/rules.js';
@@ -7,6 +8,32 @@ import theme from '../mod/herdr-delve/theme.json';
 
 const content = loadContent(table, theme);
 const rules = createRules(content);
+
+test.each([[50, 1], [1, 0.02], [0, 0], [60, 1], [0.1, 0.002]])(
+  '#111 血量 %f／50：血條依未取整的比例填滿且不超出槽', (hp, ratio) => {
+    expect(hpRatio({ hp, maxHp: 50 })).toBe(ratio);
+  });
+
+test('#111 接縫 A：同一場的兩拍先傷遭遇、再傷夥伴；雙方血條、數字與最新動作同步', () => {
+  const departed = rules.advance(newState(111, table), 'depart').state;
+  departed.run.plan[0] = 'fight';
+  departed.run.modifiers = ['noCapture'];
+  const first = rules.advance(departed, 'beat'), second = rules.advance(first.state, 'beat');
+  const display = ({ state, events }) => {
+    const run = state.run, ally = currentAlly(run, 0), foe = run.cur.units.find(unit => unit.side === 'enemy');
+    return [hpText(ally), hpRatio(ally), hpText(foe), hpRatio(foe),
+      sceneMoments({ state, content, records: [], action: events.filter(e => e.type === 'action').at(-1) }).action];
+  };
+  const [a1, r1, e1, s1, action1] = display(first);
+  const [a2, r2, e2, s2, action2] = display(second);
+  const name = theme.z1s01;
+  expect([a1, e1, action1]).toEqual(['血量 45／45', '血量 9／31', `${name} 連續出手，${name} 受到 11 傷害`]);
+  expect([a2, e2, action2]).toEqual(['血量 32／45', '血量 9／31', `${name} 連續出手，${name} 受到 7 傷害`]);
+  expect(r1).toBe(1);
+  expect(s1).toBeCloseTo(0.310406, 5);
+  expect(r2).toBeCloseTo(0.700144, 5);
+  expect(s2).toBe(s1);
+});
 
 test.each([[0, '倒下'], [0.1, '重傷'], [24.99, '重傷'], [25, '重傷'], [25.01, '血量充足'], [50, '血量充足']])(
   '#101 血量 %f／50：不先四捨五入再分級', (hp, expected) => {
