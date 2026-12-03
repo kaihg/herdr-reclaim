@@ -9,6 +9,7 @@ import { statusLine } from './status.js';
 import { routeHintSummary, statusErrorText } from './status-message.js';
 import { hintRecordText } from './hint-message.js';
 import { journalCommand, journalLink, renderJournal } from './journal-view.js';
+import { phrase } from './theme-text.js';
 import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
@@ -58,50 +59,43 @@ function talentName(effect) {
 
 function actionText(game) {
   const action = game.action;
-  if (!action) return '主角提起了燈。';
+  if (!action) return phrase(game.content.text, 'idleAction');
   const text = game.content.text;
-  if (typeof action === 'string') return text(action);
-  let line = text(action.code);
-  const fill = (key, value) => { line = line.replaceAll(`{${key}}`, String(value)); };
-  if (action.actor) fill('actor', text(action.actor));
-  if (action.target) fill('target', text(action.target));
-  if (action.value != null) fill('value', Math.max(0, Math.round(action.value)));
-  if (action.level != null) fill('level', action.level);
-  if (action.traitTier != null) fill('traitTier', action.traitTier);
-  if (action.trait) fill('trait', text(action.trait));
-  if (action.shiny != null) fill('shiny', action.shiny ? '✨' : '');
-  return line;
+  if (typeof action === 'string') return phrase(text, action);
+  return phrase(text, action.code, {
+    actor: action.actor && text(action.actor), target: action.target && text(action.target),
+    value: Math.max(0, Math.round(action.value)), level: action.level, count: action.count,
+    traitTier: action.traitTier, trait: action.trait && text(action.trait), shiny: action.shiny ? '✨' : '',
+  });
 }
 
 function recordText(game, event) {
   const text = game.content.text;
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
-  if (event.kind === 'page') return `解鎖殘頁：${text(event.page)}`;
+  if (event.kind === 'page') return phrase(text, 'pageRecord', { page: text(event.page) });
   if (event.kind === 'migration' || event.kind === 'recovery') return event.message;
-  if (event.kind === 'modifiersUnlocked') return '首次通關難度階梯第一格，修飾已開放';
-  if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
+  if (event.kind === 'modifiersUnlocked') return text('modsUnlocked');
+  if (event.kind === 'storageFull') return phrase(text, 'storageFull', { count: event.count });
   if (event.kind === 'hint') return hintRecordText(game.content, event);
   const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
   const withCaptures = line => captures ? `${line}；${captures}` : line;
-  if (event.kind === 'win') return withCaptures(text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
-  if (event.kind === 'wipe') return withCaptures(text('wipe').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
+  if (event.kind === 'win' || event.kind === 'wipe') return withCaptures(phrase(text,
+    event.kind === 'win' ? 'encounterWin' : 'wipe', { area: text(event.area), foes: foes(event.foes) }));
   if (event.kind === 'search') {
     const found = event.materials?.length ? `，素材 ${event.materials.map(code => text(code)).join('、')}` : '';
-    return text('searchResult').replaceAll('{step}', String(event.step)).replaceAll('{amount}', String(event.amount))
-      .replaceAll('{materials}', found);
+    return phrase(text, 'searchResult', { step: event.step, amount: event.amount, materials: found });
   }
   if (event.kind === 'composition') return `${text(event.area)}：${text(event.composition)}`;
-  if (event.kind === 'supply') return `${text(event.area)}・第 ${event.step} 步：使用回城卷，營地補給 ${game.content.table.scrollBeats} 拍`;
-  if (event.kind === 'flee') return withCaptures(`${text(event.area)}・第 ${event.step} 步：纏鬥超過上限，怪物離開，沒有收穫`);
+  if (event.kind === 'supply') return phrase(text, 'returnRecord', { area: text(event.area), step: event.step, beats: game.content.table.scrollBeats });
+  if (event.kind === 'flee') return withCaptures(phrase(text, 'flee', { area: text(event.area), step: event.step }));
   if (event.kind === 'end') {
     const materials = Object.entries(event.settledMaterials || {}).filter(([, amount]) => amount > 0)
       .map(([code, amount]) => `${text(code)} ${amount}`).join('、');
     const materialText = materials ? `，素材 ${materials}` : '';
-    return event.outcome === 'clear'
-      ? `通關：打倒最終守門者，結算貨幣 ${event.settled}${materialText}${event.unlocked ? `，首次通關解鎖 ${cellTitle(game, event.unlocked)}` : ''}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`
-      : event.outcome === 'retreat'
-        ? withCaptures(`撤退：本局全額結算貨幣 ${event.settled}${materialText}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`)
-        : `死亡：本局結算貨幣 ${event.settled}（${Math.round(event.rate * 100)}%）${materialText}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
+    const result = phrase(text, `${event.outcome}Record`, { amount: event.settled, rate: Math.round(event.rate * 100) });
+    const unlocked = event.unlocked ? phrase(text, 'unlockRecord', { cell: cellTitle(game, event.unlocked) }) : '';
+    const line = `${result}${materialText}${unlocked}${event.catches ? `，捕捉入庫 ${event.catches} 隻` : ''}`;
+    return event.outcome === 'retreat' ? withCaptures(line) : line;
   }
   return text('searchResult');
 }
@@ -235,7 +229,8 @@ function campPage(game, narrow, view) {
           } else if (buy) nodeRow.child(buy);
           row.child(nodeRow);
           if (game.rejection?.what === `buyTalent:${branch}` && game.rejection.until > Date.now() && i === bought) {
-            row.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
+            const why = game.rejection.why.replace(/^(素材不足 )([^：]+)/, (_, prefix, code) => prefix + text(code));
+            row.child(div().text_color(t.accent).child(`✕ ${why}`));
           }
         }
         out.child(row);
@@ -306,7 +301,8 @@ function campPage(game, narrow, view) {
       const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
       row.child(div().child(`${text(zone)}・${/^affix\d+$/.test(view.campLayer) ? `詞綴層 ${view.campLayer.slice(5)}` : text(view.campLayer)}　${status}　${marker}`));
       if (game.rejection?.what === cell && game.rejection.until > Date.now()) {
-        row.child(div().text_color(t.accent).child(`✕ ${game.rejection.why}`));
+        const why = game.rejection.why.replace(/「([^」]+:[^」]+)」/, (_, cell) => `「${cellTitle(game, cell)}」`);
+        row.child(div().text_color(t.accent).child(`✕ ${why}`));
       }
       row.on_click((_e, click) => click.spawn(task => {
         dispatchCommand(`setCell:${cell}`); task.notify();

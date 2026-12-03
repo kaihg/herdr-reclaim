@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { Expedition } from '../mod/herdr-delve/host.js';
 import { statusErrorText, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import theme from '../mod/herdr-delve/theme.json';
 
-const content = { text: key => ({ zone: '第一生態區', hell: '惡夢', area: '荒廢的迴廊' })[key] ?? key };
+const content = { text: key => ({ zone: '第一生態區', hell: '惡夢', area: '荒廢的迴廊' })[key] ?? theme[key] ?? key };
 
 test('AC2 接縫 B：尚未 open 的 Expedition 敘事顯示讀取中且不拋錯', () => {
   const game = new Expedition({

@@ -1,3 +1,5 @@
+import { phrase } from './theme-text.js';
+
 function cellTitle(content, cell) {
   const split = cell.lastIndexOf(':');
   const zone = split < 0 ? cell : cell.slice(0, split);
@@ -7,7 +9,7 @@ function cellTitle(content, cell) {
 
 export function hintRecordText(content, event) {
   if (event.hint === 'stuck') {
-    return `連續 ${event.count} 局死在${content.text(content.areas[event.area].gatekeeper)}附近`;
+    return phrase(content.text, 'stuckRecord', { count: event.count, gate: content.text(content.areas[event.area].gatekeeper) });
   }
-  return `連續 ${event.count} 局重刷 ${cellTitle(content, event.cell)}`;
+  return phrase(content.text, 'farmRecord', { count: event.count, cell: cellTitle(content, event.cell) });
 }

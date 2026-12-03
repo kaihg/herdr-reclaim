@@ -1,0 +1,67 @@
+import { expect, test } from 'bun:test';
+import { loadContent } from '../mod/herdr-delve/content.js';
+import { journalZones, loreCode, pageCode } from '../mod/herdr-delve/journal.js';
+import { cellParts, ladderCells } from '../mod/herdr-delve/ladder.js';
+import { phrase } from '../mod/herdr-delve/theme-text.js';
+import table from '../mod/herdr-delve/table.json';
+import theme from '../mod/herdr-delve/theme.json';
+
+const { areas, text } = loadContent(table, theme);
+function requireText(code) {
+  expect(theme[code], code).toBeString();
+  expect(text(code), code).not.toBe(code);
+  expect(text(code), code).toMatch(/\p{Script=Han}/u);
+  return text(code);
+}
+
+test('出貨主題包：逐項查詢內容表的地名、物種、技能名稱與動作、六種類型、詞綴、特質、素材及區域組成', () => {
+  const codes = [table.startArea, ...Object.keys(areas), ...Object.keys(journalZones(areas)),
+    ...Object.keys(table.species), ...Object.keys(table.gatekeepers), ...table.actions, ...table.search.actions,
+    ...table.composition.map(c => c.code), ...table.difficulty.fixed.map(d => d.code), ...table.difficulty.affixPool.map(a => a.code),
+    ...table.materials.ordinary, table.materials.rare, ...Object.keys(table.traits), ...Object.keys(table.skills),
+    ...Object.keys(table.skills).map(code => `skill:${code}`), ...Array.from({ length: 6 }, (_, i) => `type:${i}`)];
+  for (const code of codes) requireText(code);
+  for (const skill of Object.keys(table.skills)) expect(text(`skill:${skill}`)).not.toMatch(/[{}]/);
+});
+
+test('出貨旅誌：實際圖鑑與難度階梯的每個里程碑都有獨立的單行正文', () => {
+  const keys = new Set();
+  for (const [zone, entries] of Object.entries(journalZones(areas))) {
+    keys.add(pageCode('dex', zone)); keys.add(pageCode('clear', zone));
+    for (const entry of entries) {
+      for (let part = 1; part <= table.journal.familiarity.length + 1; part++) keys.add(loreCode(entry, part));
+      if (table.gatekeepers[entry]) keys.add(pageCode('gate', entry));
+    }
+  }
+  for (const cell of ladderCells(table, areas)) keys.add(pageCode('layer', cellParts(cell)[1]));
+  expect(new Set([...keys].map(requireText)).size).toBe(keys.size);
+});
+
+test('出貨敘事：狀態、事件與營地動作可以填入實際值，不留下代號或未填欄位', () => {
+  const slots = { zone: text('z1'), layer: text('normal'), area: text(table.startArea), step: 3, encounter: '', enemy: text(table.starter.species),
+    actor: text(table.starter.species), target: text(areas[table.startArea].gatekeeper), value: 7, count: 2, beats: table.scrollBeats,
+    page: text(pageCode('clear', 'z1')), amount: 12, rate: 70, materials: '', foes: text(table.starter.species),
+    gate: text(areas[table.startArea].gatekeeper), cell: text('normal'), traitTier: 2, shiny: '', level: 3 };
+  for (const key of ['hero', 'captureVerb', 'idleAction', 'statusMarch', 'statusRest', 'statusCamp', 'statusEnemy', 'stuckMark', 'farmMark',
+    'stuckRecord', 'farmRecord', 'attack', 'encounterWin', 'wipe', 'flee', 'levelUp', 'searchResult', 'captureAttempt', 'captureSuccess',
+    'supply', 'returnRecord', 'deathRecord', 'clearRecord', 'retreatRecord', 'unlockRecord', 'modsUnlocked', 'pageRecord', 'storageFull',
+    'setCell', 'setMods', 'setCarry', 'buyTalent', 'release', 'releaseBatch', 'keep', 'unkeep', 'lock', 'unlock', ...table.actions, ...Object.keys(table.skills)]) {
+    requireText(key);
+    expect(phrase(text, key, slots), key).not.toMatch(/[{}]/);
+  }
+  expect(phrase(text, 'captureAttempt', slots)).toContain(text('captureVerb') + slots.target);
+  expect(phrase(text, 'idleAction')).toContain(text('hero'));
+});
+
+test('主題專詞不進入內容表、模組程式或測試', async () => {
+  const root = new URL('../', import.meta.url).pathname;
+  const words = ['\u8853\u58eb', '\u5974\u5f79'];
+  expect([theme.hero, theme.captureVerb]).toEqual(words);
+  for (const folder of ['mod/herdr-delve', 'test']) {
+    for await (const path of new Bun.Glob('**/*').scan({ cwd: root + folder, onlyFiles: true })) {
+      if (folder === 'mod/herdr-delve' && path === 'theme.json') continue;
+      const body = await Bun.file(`${root}${folder}/${path}`).text();
+      for (const word of words) expect(body.includes(word), `${folder}/${path}`).toBe(false);
+    }
+  }
+});

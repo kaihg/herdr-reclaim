@@ -90,6 +90,10 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
         if (j.detail !== code) continue;
         const unlocked = e.lore ?? (seen ? 1 : 0);
         line(`熟悉度 ${e.familiarity ?? (seen ? 1 : 0)}　記載 ${unlocked}/3${gate ? '' : e.shinySeen ? '　見過異色' : '　未見過異色'}`);
+        if (seen) {
+          const entry = gate ? table.gatekeepers[code] : table.species[code];
+          line(`${text(`type:${entry.type}`)}・${gate ? '固定技能' : '候選技能'}：${entry.skills.map(skill => text(`skill:${skill}`)).join('、')}`);
+        }
         for (let part = 1; part <= unlocked; part++) line(text(loreCode(code, part)));
       }
     }
@@ -97,6 +101,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
     const pages = state.pages || [];
     if (!pages.length) line('還沒有解鎖殘頁。');
     for (const code of pages) line(text(code));
+    line('主題包權利聲明：請見模組目錄的 THEME-NOTICE。');
   }
   return page;
 }

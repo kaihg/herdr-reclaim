@@ -1,4 +1,5 @@
 import { pendingInterventionText } from './camp-view.js';
+import { phrase } from './theme-text.js';
 
 export function statusErrorText(game) {
   if (!game) return '';
@@ -21,14 +22,15 @@ export function statusNarrative(game) {
   if (!game?.state || !game?.content) return '正在讀取冒險…';
 
   const run = game.state.run;
+  const { text } = game.content;
   const markers = [
-    game.state.stuck?.on ? '⚑ 卡關' : '',
-    game.state.farm?.on ? '↻ 重刷' : '',
+    game.state.stuck?.on ? text('stuckMark') : '',
+    game.state.farm?.on ? text('farmMark') : '',
   ].filter(Boolean);
   const suffix = markers.length ? `　${markers.join('　')}` : '';
   if (game.pendingIntervention) return `${pendingInterventionText(game.pendingIntervention)}${suffix}`;
-  if (!run) return `在營地，等你出發${suffix}`;
-  if (game.resting) return `☾ 歇息・${game.content.text(run.area)}（停在這一步中途）${suffix}`;
+  if (!run) return text('statusCamp') + suffix;
+  if (game.resting) return phrase(text, 'statusRest', { area: text(run.area) }) + suffix;
 
   const area = game.content.text(run.area);
   const split = run.cell.lastIndexOf(':');
@@ -36,5 +38,6 @@ export function statusNarrative(game) {
   const layer = split < 0 ? 'normal' : run.cell.slice(split + 1);
   const layerName = /^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer);
   const enemy = run.cur?.kind === 'fight' && run.cur.units.find(unit => unit.side === 'enemy');
-  return `▸ 行進中・${zone}・${layerName}・${area}・第 ${run.step} 步${enemy ? `・與${game.content.text(enemy.sp)}交戰` : ''}${suffix}`;
+  const encounter = enemy ? phrase(text, 'statusEnemy', { enemy: text(enemy.sp) }) : '';
+  return phrase(text, 'statusMarch', { zone, layer: layerName, area, step: run.step, encounter }) + suffix;
 }

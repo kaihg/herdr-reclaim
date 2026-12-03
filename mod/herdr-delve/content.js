@@ -1,4 +1,4 @@
-import { journalZones, loreCode, pageCode } from './journal.js';
+import { loreCode, pageCode } from './journal.js';
 import { cellParts, ladderCells } from './ladder.js';
 
 function invalid(path, why) {
@@ -281,6 +281,7 @@ export function loadContent(table, theme) {
   for (const [name, species] of Object.entries(table.species)) {
     const path = `table.species.${name}`;
     register(name, path);
+    for (let part = 1; part <= 3; part++) codes.add(loreCode(name, part));
     fields(species, path, ['type', 'role', 'rarity', 'area', 'skills']);
     num(species.type, `${path}.type`, { integer: true, min: 0, max: 5 });
     if (!ROLES.includes(species.role)) invalid(`${path}.role`, '未知定位');
@@ -338,15 +339,23 @@ export function loadContent(table, theme) {
   }
   if (s.maxFactor < s.minFactor) invalid('table.search.maxFactor', '不可小於 minFactor');
 
-  for (const [zone, entries] of Object.entries(journalZones(areas))) {
+  for (const gate of Object.keys(table.gatekeepers)) {
+    for (let part = 1; part <= 3; part++) codes.add(loreCode(gate, part));
+    codes.add(pageCode('gate', gate));
+  }
+  for (const cell of ladderCells(table, areas)) {
+    const [zone, layer] = cellParts(cell);
     codes.add(pageCode('clear', zone));
     codes.add(pageCode('dex', zone));
-    for (const entry of entries) {
-      for (let i = 1; i <= 3; i++) codes.add(loreCode(entry, i));
-      if (table.gatekeepers[entry]) codes.add(pageCode('gate', entry));
-    }
+    codes.add(pageCode('layer', layer));
   }
-  for (const cell of ladderCells(table, areas)) codes.add(pageCode('layer', cellParts(cell)[1]));
+  for (const name of Object.keys(table.skills)) codes.add(`skill:${name}`);
+  for (let type = 0; type < 6; type++) codes.add(`type:${type}`);
+  for (const name of Object.keys(table.traits)) codes.add(name);
+  for (const name of ['hero', 'captureVerb', 'idleAction', 'statusCamp', 'statusMarch', 'statusEnemy', 'statusRest',
+    'stuckMark', 'farmMark', 'stuckRecord', 'farmRecord', 'pageRecord', 'returnRecord', 'clearRecord',
+    'deathRecord', 'retreatRecord', 'unlockRecord', 'modsUnlocked', 'setCell', 'setMods', 'setCarry',
+    'buyTalent', 'release', 'releaseBatch', 'keep', 'unkeep']) codes.add(name);
   object(theme, 'theme');
   for (const [key, value] of Object.entries(theme)) {
     if (!codes.has(key)) invalid(`theme.${key}`, '未知代號');

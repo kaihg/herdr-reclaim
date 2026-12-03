@@ -1450,7 +1450,7 @@ test('AC95 接縫 A：看見提示清除未讀旗標而不清除仍成立的卡�
   expect(seen.events).toEqual([{ type: 'hintSeen' }]);
 });
 test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續顯示', () => {
-  const game = { state: { stuck: { on: true }, farm: { on: true }, run: null }, content: { text: value => value } };
+  const game = { state: { stuck: { on: true }, farm: { on: true }, run: null }, content: shipped };
   expect(statusNarrative(game)).toBe('在營地，等你出發　⚑ 卡關　↻ 重刷');
   game.state.run = { cell: 'z1:normal', area: 'z1a1', step: 2, cur: null };
   expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
@@ -1552,9 +1552,10 @@ test('旅誌 AC2/3/4 接縫 A：守門者首見一段、首殺一頁；圖鑑完
 
 test('旅誌 AC6：記載與殘頁缺文顯示代號，同一代號可由主題包提供單行正文', () => {
   const keys = ['lore:z1s02:3', 'lore:z1g2:1', 'page:gate:z1g1', 'page:dex:z1', 'page:clear:z1', 'page:layer:affix6'];
+  const missing = loadContent(structuredClone(table), {});
   const translated = loadContent(structuredClone(table), Object.fromEntries(keys.map(k => [k, `測試 ${k}`])));
   for (const key of keys) {
-    expect(shipped.text(key)).toBe(key);
+    expect(missing.text(key)).toBe(key);
     expect(translated.text(key)).toBe(`測試 ${key}`);
   }
 });
