@@ -1,12 +1,12 @@
 import { View, div } from 'gpui-kit';
-import { h_flex, v_flex } from 'gpui-base';
+import { h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campRejectionTarget, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
-import { routeHintSummary, statusErrorText } from './status-message.js';
+import { routeHintSummary, statusErrorText, statusNarrative } from './status-message.js';
 import { hintRecordText } from './hint-message.js';
 import { journalCommand, journalLink, renderJournal } from './journal-view.js';
 import { phrase } from './theme-text.js';
@@ -14,38 +14,23 @@ import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
 
-function commandOnce(game, command) {
-  const runtime = game.runtime;
-  const now = game.api.now();
-  runtime.commandTimes ||= Object.create(null);
-  if (now - (runtime.commandTimes[command] ?? -Infinity) < 2000) return false;
-  runtime.commandTimes[command] = now;
-  return true;
-}
 function dispatchCommand(command) {
   return exec('herdr-app', ['do', `herdr-delve.${command}`]);
 }
 
-async function openGameTab(game) {
+async function openGameTab(game, destination) {
   const runtime = game.runtime;
+  runtime.gameDestination = destination;
   if (runtime.openingGame) return;
   runtime.openingGame = true;
   try {
     const existing = spaces().flatMap(space => space.tabs).find(tab => tab.name === '主角冒險');
     if (existing) await exec('herdr-app', ['do', 'tab.select', '--id', existing.id]);
     else await exec('herdr-app', ['do', 'tab.new', '--name', '主角冒險', '--mod', 'herdr-delve']);
+    await dispatchCommand(runtime.gameDestination);
   } finally { runtime.openingGame = false; }
 }
 
-async function openCampFromStatus(game) {
-  const runtime = game.runtime;
-  if (runtime.openingCamp) return;
-  runtime.openingCamp = true;
-  try {
-    await openGameTab(game);
-    await exec('herdr-app', ['do', 'herdr-delve.openCamp']);
-  } finally { runtime.openingCamp = false; }
-}
 
 function hp(unit) {
   return `${Math.max(0, Math.round(unit.hp))} / ${Math.round(unit.maxHp)}${unit.alive ? '' : '（倒下）'}`;
@@ -120,7 +105,7 @@ function campPage(game, narrow, view) {
   const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
   const text = game.content.text;
   const state = game.state, run = state.run;
-  const page = v_flex().size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(12).gap(10);
+  const page = v_flex().size_full().overflow_y_scroll().track_scroll(view.campScroll).bg(t.background).text_color(t.foreground).p(12).gap(10);
   const modifiers = state.modifiers || [];
   const carryLimit = Math.min(modifiers.includes('soloCarry') ? 1 : game.content.table.capture.maxCarry,
     1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
@@ -342,6 +327,12 @@ export default class Delve extends View {
     this.campSection = null;
     this.campLayer = 'normal';
     this.releaseBatchTimer = null;
+    if (this.part !== 'status') {
+      this.sceneScroll = ScrollHandle.new();
+      this.campScroll = ScrollHandle.new();
+      this.journalScroll = ScrollHandle.new();
+      this.recordsScroll = ScrollHandle.new();
+    }
     this.game = new Expedition({ agents, terminals, machines, panes, appHome, readTextFile, writeTextFile, setBadge,
       now: Date.now, seed: () => Math.floor(Math.random() * 0x100000000),
       prepareDirectory: async path => {
@@ -362,15 +353,11 @@ export default class Delve extends View {
         const command = await nextCommand();
         const normalized = typeof command === 'string' && command.startsWith('herdr-delve.')
           ? command.slice('herdr-delve.'.length) : command;
-        if (normalized === 'openGame') {
-          if (commandOnce(this.game, normalized)) await openGameTab(this.game);
-          task.notify();
+        if (normalized === 'openGame' || normalized === 'openCampFromStatus') {
+          await openGameTab(this.game, normalized === 'openGame' ? 'showScene' : 'openCamp');
           continue;
         }
-        if (normalized === 'openCampFromStatus') {
-          if (commandOnce(this.game, normalized)) await openCampFromStatus(this.game);
-          continue;
-        }
+        if (normalized === 'showScene' && this.part === 'status') continue;
         if (journalCommand(this, normalized)) { task.notify(); continue; }
         if (campPageCommand(this, command)) { task.notify(); continue; }
         if (normalized === 'releaseBatch' && requestBatchRelease(this)) { task.notify(); continue; }
@@ -379,20 +366,38 @@ export default class Delve extends View {
     });
   }
 
-  async close() { await this.game.close(); }
+  async close() {
+    this.sceneScroll?.release();
+    this.campScroll?.release();
+    this.journalScroll?.release();
+    this.recordsScroll?.release();
+    await this.game.close();
+  }
 
   render(cx) {
-    if (this.part === 'status') { appWindow(); return statusLine(this.game, theme()); }
+    if (this.part === 'status') { appWindow(); return statusLine(this, theme()); }
     const g = this.game;
     const error = statusErrorText(g);
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
     appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.
-    const page = v_flex().id('delve').size_full().overflow_y_scroll().bg(t.background).text_color(t.foreground).p(16).gap(10)
+    const page = v_flex().id('delve').size_full().bg(t.background).text_color(t.foreground).p(16).gap(10)
       .on_size_change((size, sizeCx) => {
         const narrow = size.width < 560;
         if (narrow !== this.narrow) { this.narrow = narrow; sizeCx.notify(); }
       });
-    if (g.error || g.writeError) return page.child(div().child(error));
+    if (!this.campPage || error) {
+      const scroll = this.journal?.section === 'records' ? this.recordsScroll : this.journal ? this.journalScroll : this.sceneScroll;
+      page.overflow_y_scroll().track_scroll(scroll);
+    }
+    if (error) {
+      page.child(div().child(statusNarrative(g)))
+        .child(div().id('error-details').cursor_pointer().on_click((_e, click) => {
+          this.errorDetails = !this.errorDetails;
+          click.notify();
+        }).child(this.errorDetails ? '收合技術細節' : '查看技術細節 ›'));
+      if (this.errorDetails) page.child(div().child(error));
+      if (g.error || g.writeError) return page;
+    }
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const rejection = g.rejection;
     if (rejection && this.rejectionTimer !== rejection) {
@@ -407,7 +412,6 @@ export default class Delve extends View {
     const run = g.state?.run;
     const campActions = campControls(g.state);
     page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
-    if (g.readOnly) page.child(div().child(error));
     const text = g.content.text;
     const narrow = this.narrow;
     if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
@@ -459,7 +463,7 @@ export default class Delve extends View {
       page.child(div().text_size(22).child('營地'))
         .child(div().child(g.records.at(-1)?.outcome === 'retreat' ? '撤退了，在營地等你出發' : '在營地，等你出發'))
         .child(div().text_color(t.muted).child(names ? `帶出：${names}` : '倉庫裡還沒有夥伴。'))
-        .child(g.pendingIntervention ? div().text_color(t.accent).child(pendingInterventionText(g.pendingIntervention)) : div());
+        .child(g.pendingIntervention && g.pendingIntervention !== 'hintSeen' ? div().text_color(t.accent).child(statusNarrative(g)) : div());
       if (campActions.departure) page.child(button('depart', '出發'));
       if (campActions.campPage) page.child(campButton());
       for (const event of g.records.slice(-4).filter(event => event.kind === 'migration' || event.kind === 'recovery')) {
@@ -470,8 +474,8 @@ export default class Delve extends View {
     }
     const area = g.content.areas[run.area];
     const cur = run.cur;
-    const status = run.complete ? '已走完這個區域' : g.resting ? '歇息 · 停在這一步中途' : '行進中';
-    const kind = run.supply ? '補給' : cur?.kind === 'fight' ? '遭遇' : '搜索';
+    const status = run.complete ? '已走完這個區域' : g.resting ? '歇息 · 有工作進行時會繼續' : '行進中';
+    const kind = run.supply ? '補給' : cur?.kind === 'fight' ? '遭遇' : cur?.kind === 'search' ? '搜索' : '行進';
     page.child(div().text_size(22).child(`${cellTitle(g, run.cell)} · ${text(run.area)}`))
       .child(div().text_color(t.muted).child(`第 ${run.step} / ${area.steps} 步 · ${kind}`));
     const scene = v_flex().p(10).gap(6).rounded(4).bg(t.surface);
@@ -521,7 +525,7 @@ export default class Delve extends View {
       ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${modifierMultiplier(run.modifiers, g.content.table).text}`
       : '無　結算 ×1'}`));
     page.child(div().child(`回城卷　${run.scrolls}${run.supply ? ` · 補給 ${run.supply} 拍` : ''}`));
-    if (g.pendingIntervention) page.child(div().text_color(t.accent)
+    if (g.pendingIntervention && g.pendingIntervention !== 'hintSeen') page.child(div().text_color(t.accent)
       .child(pendingInterventionText(g.pendingIntervention)));
     const controls = narrow ? v_flex().gap(8) : h_flex().gap(8);
     controls.child(button('retreat', '撤退'))

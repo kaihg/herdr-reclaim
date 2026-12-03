@@ -372,6 +372,7 @@ export function loadContent(table, theme) {
   for (let type = 0; type < 6; type++) codes.add(`type:${type}`);
   for (const name of traitCodes) codes.add(name);
   for (const name of ['hero', 'captureVerb', 'idleAction', 'statusCamp', 'statusMarch', 'statusEnemy', 'statusRest',
+    'statusReady', 'statusSearch', 'statusEnemyShort', 'statusGate', 'statusGateShort', 'statusSupply', 'statusBlocked',
     'stuckMark', 'farmMark', 'stuckRecord', 'farmRecord', 'pageRecord', 'returnRecord', 'clearRecord',
     'deathRecord', 'retreatRecord', 'unlockRecord', 'modsUnlocked', 'setCell', 'setMods', 'setCarry',
     'buyTalent', 'release', 'releaseBatch', 'keep', 'unkeep']) codes.add(name);
@@ -396,6 +397,13 @@ export async function readContent(api) {
       invalid(name, String(e.message).split('\n')[0]);
     }
   }
-  const [table, theme] = await Promise.all([file('table'), file('theme')]);
-  return loadContent(table, theme);
+  const theme = await file('theme');
+  try {
+    return loadContent(await file('table'), theme);
+  } catch (error) {
+    // The table can be unusable while the theme still has a readable failure message.
+    const message = theme?.statusBlocked;
+    if (typeof message === 'string' && message.trim() && !/[\r\n]/.test(message)) error.playerMessage = message;
+    throw error;
+  }
 }

@@ -1,5 +1,5 @@
 import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
-import { routeHintSummary, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { routeHintSummary, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
@@ -1018,7 +1018,7 @@ test('新生態區依已通關前置格解鎖，且保留既有解鎖', () => {
 test('openCamp／closeCamp 命令和按鈕共用營地頁狀態切換', () => {
   const view = { campPage: false, campSection: 'storage' };
   expect(campPageCommand(view, 'openCamp')).toBe(true);
-  expect(view).toMatchObject({ campPage: true, campSection: null });
+  expect(view).toMatchObject({ campPage: true, campSection: 'storage' });
   expect(campPageCommand(view, 'herdr-delve.closeCamp')).toBe(true);
   expect(view.campPage).toBe(false);
   expect(campPageCommand(view, 'reserveRetreat')).toBe(false);
@@ -1659,12 +1659,22 @@ test('AC95 接縫 A：看見提示清除未讀旗標而不清除仍成立的卡�
 });
 test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續顯示', () => {
   const game = { state: { stuck: { on: true }, farm: { on: true }, run: null }, content: shipped };
-  expect(statusNarrative(game)).toBe('在營地，等你出發　⚑ 卡關　↻ 重刷');
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}在營地，等你出發`, '⚑ 卡關　↻ 重刷']);
   game.state.run = { cell: 'z1:normal', area: 'z1a1', step: 2, cur: null };
-  expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關　↻ 重刷']);
   game.resting = true;
-  expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關　↻ 重刷']);
   expect(routeHintSummary(game.state)).toBe('⚑ 卡關：連續死亡，未超越這段最遠進度　↻ 重刷：連續重刷前線以下的已通關格子');
+});
+test('#100 接縫 A：同場連續出手維持敵名，從步間進入遭遇才換句', () => {
+  const { rules, state } = battle({ skills: ['heavy', 'combo', 'sweep'] });
+  const line = state => statusNarrative({ state, content: shipped });
+  const first = rules.advance(state, 'beat').state;
+  const next = rules.advance(first, 'beat').state;
+  expect(line(first)).not.toBe(line(state));
+  expect(line(first)).toStartWith(shipped.text('z1s02'));
+  expect(next.run.cur.t).toBeGreaterThan(first.run.cur.t);
+  expect(line(next)).toBe(line(first));
 });
 test('AC104 UI：出發、撤退、預約與營地改動都使用同一待生效句型', () => {
   for (const [input, label] of [

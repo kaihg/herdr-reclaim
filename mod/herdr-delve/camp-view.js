@@ -108,7 +108,6 @@ export function campPageCommand(view, command) {
   const action = command.startsWith('herdr-delve.') ? command.slice('herdr-delve.'.length) : command;
   if (action === 'openCamp') {
     view.campPage = true;
-    view.campSection = null;
     return true;
   }
   if (action === 'closeCamp') {

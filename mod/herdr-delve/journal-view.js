@@ -7,13 +7,18 @@ const outcomes = { retreat: '撤退', death: '死亡', clear: '通關' };
 const pageSize = 12;
 
 export function journalCommand(view, cmd) {
-  if (cmd === 'closeJournal' || cmd === 'openCamp') {
+  if (cmd === 'closeJournal' || cmd === 'openCamp' || cmd === 'showScene') {
     view.journal = null;
+    if (cmd === 'showScene') {
+      view.campPage = false;
+      view.sceneScroll.scroll_to_item(0);
+      return true;
+    }
     return cmd === 'closeJournal';
   }
   if (cmd === 'openJournal' || cmd === 'openRecords') {
     view.campPage = false;
-    view.journal = { section: cmd === 'openJournal' ? 'summaries' : 'records', offset: 0,
+    view.journal = view[cmd] ??= { section: cmd === 'openJournal' ? 'summaries' : 'records', offset: 0,
       period: view.game.state?.run ? 'current' : 'previous', detail: null };
     return true;
   }

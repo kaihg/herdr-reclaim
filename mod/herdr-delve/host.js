@@ -267,6 +267,7 @@ export class Expedition {
       else this.syncRuntime();
       every(INTERVAL, () => this.tick());
     } catch (e) {
+      this.playerError = e.playerMessage;
       this.error = e.message.startsWith('內容表無法載入：') ? e.message : `存檔無法載入：${this.path}：${e.message}`;
       this.runtime.error = this.error;
       if (this.runtime.owner === this) this.runtime.owner = null;

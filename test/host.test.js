@@ -4,6 +4,7 @@ import { Expedition } from '../mod/herdr-delve/host.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
+import { statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -47,6 +48,39 @@ function sandbox(base = searchOnly) {
   return { files, world, api, open, restart: () => runtimes.clear(),
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
+
+test('#100 接縫 B：提示消除不蓋過營地或標記；待出發直到工作開始才換幕', async () => {
+  const s = sandbox();
+  const state = newState(42, table);
+  state.hintUnseen = true;
+  state.stuck = { ...state.stuck, on: true };
+  s.files.set(save, JSON.stringify({ state }));
+  s.world.agents = [];
+  const game = await s.open();
+  const camp = statusNarrative(game);
+  expect(game.intervene('hintSeen')).toBe(true);
+  expect(statusNarrative(game)).toBe(camp);
+  await s.tick();
+  expect(game.state.hintUnseen).toBe(false);
+  expect(statusMarkers(game)).toBe('⚑ 卡關');
+  expect(game.intervene('depart')).toBe(true);
+  await s.tick();
+  expect(statusNarrative(game)).toBe('準備出發，等工作開始');
+  s.world.agents = [root];
+  await s.tick();
+  expect(statusNarrative(game)).toBe(`${theme.hero}提燈走進${theme[table.startArea]}`);
+});
+
+test('#100 接縫 B：內容表損壞仍用主題摘要；主題也缺字時保留代號', async () => {
+  for (const [pack, expected] of [[{ statusBlocked: '翻不開這本書 ›' }, '翻不開這本書 ›'], [{}, 'statusBlocked']]) {
+    const s = sandbox();
+    s.files.set(`${home}/mods/herdr-delve/table.json`, '{');
+    s.files.set(`${home}/mods/herdr-delve/theme.json`, JSON.stringify(pack));
+    const game = await s.open();
+    expect(game.error).toContain('table');
+    expect(statusNarrative(game)).toBe(expected);
+  }
+});
 
 test('#91 接縫 B：替換 mod 後讀到新版主題，仍從原本的局與紀錄接續', async () => {
   const s = sandbox();

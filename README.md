@@ -42,4 +42,6 @@ herdr 會重新載入 mod。開啟遊戲 tab 確認進度接續。
 
 切到**沒有狀態列**的 layout 並重開 herdr 後，要先選回或打開遊戲 tab，主角才有機會行進。背景裡有上次留下的 tab 不算。遊戲出現過、有 agent 正在工作，出發後才會行進；不在時不補算。多個 agent 同時工作也不加速。
 
+狀態列說的是當下場景，不會逐擊播報。點敘事句直接回到這一幕；從「營地頁」或「旅誌」再開，會接回原本的閱讀位置。卡關、重刷另列在敘事旁，窄版也看得到。
+
 發佈到 herdr.dev 的 GitHub repo topic 是 `herdr-mod`。暗黑破壞神為非官方主題包，權利歸屬見 [THEME-NOTICE](mod/herdr-delve/THEME-NOTICE)。

@@ -49,6 +49,7 @@ test('出貨敘事：狀態、事件與營地動作可以填入實際值，不�
     page: text(pageCode('clear', 'z1')), amount: 12, rate: 70, materials: '', foes: text(table.starter.species),
     gate: text(areas[table.startArea].gatekeeper), cell: text('normal'), traitTier: 2, shiny: '', level: 3 };
   for (const key of ['hero', 'captureVerb', 'idleAction', 'statusMarch', 'statusRest', 'statusCamp', 'statusEnemy', 'stuckMark', 'farmMark',
+    'statusReady', 'statusSearch', 'statusEnemyShort', 'statusGate', 'statusGateShort', 'statusSupply', 'statusBlocked',
     'stuckRecord', 'farmRecord', 'attack', 'encounterWin', 'wipe', 'flee', 'levelUp', 'searchResult', 'captureAttempt', 'captureSuccess',
     'supply', 'returnRecord', 'deathRecord', 'clearRecord', 'retreatRecord', 'unlockRecord', 'modsUnlocked', 'pageRecord', 'storageFull',
     'setCell', 'setMods', 'setCarry', 'buyTalent', 'release', 'releaseBatch', 'keep', 'unkeep', 'lock', 'unlock', ...table.actions, ...Object.keys(table.skills)]) {
