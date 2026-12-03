@@ -529,6 +529,22 @@ test('AC86 接縫 B：假 herdr 介面以 nextCommand 字串佇列修飾並保�
   await h.close();
 });
 
+test('AC86 接縫 B：未開放修飾拒絕立即可見並存續四秒', async () => {
+  const s = sandbox(), h = await s.open();
+  expect(h.intervene('setMods:noScroll')).toBe(true);
+  expect(h.rejection).toMatchObject({ what: 'setMods:noScroll' });
+  expect(h.pendingIntervention).toBeNull();
+  expect(h.rejection.why).toContain('修飾尚未開放');
+  expect(h.rejection.until).toBe(s.world.time + 4000);
+  await s.tick(1000);
+  expect(h.rejection).not.toBeNull();
+  await s.tick(2999);
+  expect(h.rejection).not.toBeNull();
+  await s.tick(1);
+  expect(h.rejection).toBeNull();
+  await h.close();
+});
+
 test('AC86 接縫 B：修飾 nextCommand 字串在已解鎖時套用並寫入存檔', async () => {
   const s = sandbox(), h = await s.open();
   h.state.modifiersUnlocked = true;

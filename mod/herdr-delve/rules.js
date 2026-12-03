@@ -1,4 +1,10 @@
 import { cellParts, difficultyFor, ladderCells, unlocksAfterClear } from './ladder.js';
+export function modifierMultiplier(modifiers, table) {
+  const value = modifiers.reduce((rate, code) => rate * table.modifiers.entries[code].multiplier, 1);
+  const rounded = Math.round((value + Number.EPSILON * Math.abs(value)) * 100) / 100;
+  return { value, text: String(rounded) };
+}
+
 const TYPE_COUNT = 6;
 
 
@@ -129,12 +135,12 @@ export function createRules({ table, areas }) {
     const { area, plan, mix } = mixArea(state, 0, selectedAreas);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
     const scrollTalents = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'scroll').length;
-    const modifierMultiplier = Number(modifiers.reduce((rate, code) => rate * table.modifiers.entries[code].multiplier, 1).toFixed(6));
+    const modifierRate = modifierMultiplier(modifiers, table);
     return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
       step: 1, action: 0, gains: 0, materials: { A: 0, B: 0, C: 0, D: 0, R: 0 },
       complete: false, level: 1, xp: 0, team, plan, cur: null,
       scrolls: modifiers.includes('noScroll') ? 0 : table.baseScrolls + scrollTalents,
-      supply: 0, caught: [], difficulty, campChanged: false, modifiers: modifiers.slice(), modifierMultiplier };
+      supply: 0, caught: [], difficulty, campChanged: false, modifiers: modifiers.slice(), modifierMultiplier: modifierRate.value };
   }
   function carryLimit(state, modifiers = state.modifiers || []) {
     return Math.min(modifiers.includes('soloCarry') ? 1 : table.capture.maxCarry,

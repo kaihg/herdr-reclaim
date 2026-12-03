@@ -301,11 +301,24 @@ export class Expedition {
       : modifiers ? false : storage || batch || carry || talent ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
+    if (modifiers) {
+      const rejection = this.rules.advance(state, input).events.find(event => event.type === 'reject');
+      if (rejection) {
+        this.setRejection(rejection, this.api.now());
+        if (this.runtime.owner === this) this.publishRuntime();
+        else this.runtime.version++;
+        return true;
+      }
+    }
     this.runtime.queue.push(input);
     this.runtime.pending = input;
     this.runtime.version++;
     return true;
   }
+  setRejection(event, now) {
+    this.runtime.rejection = { ...event, until: now + 4000 };
+  }
+
 
   clearRejection(expected) {
     if (this.closed || this.runtime.rejection !== expected || expected.until > this.api.now()) return false;
@@ -344,7 +357,7 @@ export class Expedition {
         this.state = state;
         for (const event of events) {
           if (event.type === 'action') this.action = event;
-          if (event.type === 'reject') this.runtime.rejection = { ...event, until: now + 4000 };
+          if (event.type === 'reject') this.setRejection(event, now);
         }
         const records = events.filter(event => event.type === 'record');
         if (records.length) await this.persistRecords(records);

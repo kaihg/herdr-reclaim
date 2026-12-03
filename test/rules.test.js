@@ -1,5 +1,4 @@
-import { expect, test } from 'bun:test';
-import { createRules, newState } from '../mod/herdr-delve/rules.js';
+import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
@@ -938,6 +937,12 @@ test('營地帶出拒絕原因定位至最後一隻或超上限新增個體', ()
   expect(campRejectionTarget(state, 'carry', rejection('setCarry:1,2,3'))).toBeNull();
 });
 
+test('AC86 UI：未開放修飾拒絕原因定位在區塊標題下方', () => {
+  const state = newState(871, shipped.table);
+  const rejection = { what: 'setMods:noScroll', why: '修飾尚未開放' };
+  expect(campRejectionTarget(state, 'mods', rejection, false)).toBe('header');
+});
+
 test('接縫 A：帶出個體不可放生，出發從隊伍一級起算且局末仍在倉庫', () => {
   const rules = createRules(shipped);
   const state = newState(84, shipped.table);
@@ -1216,6 +1221,17 @@ test('AC86 接縫 A：倍率由內容表定義並按所選修飾相乘套用於�
   const rounded = rules.advance(fractional, 'beat');
   expect(rounded.events.find(event => event.kind === 'end')).toMatchObject({ outcome: 'death', settled: 805 });
   expect(rounded.state.mats).toMatchObject({ A: 805, B: 805, C: 805, D: 805, R: 805 });
+});
+
+test('AC86 UI：營地與本局修飾倍率顯示相同字串', () => {
+  const modifiers = ['noScroll', 'noCapture', 'soloCarry'];
+  const state = { ...newState(870, shipped.table), modifiersUnlocked: true, modifiers };
+  const view = campView(state, shipped.table, shipped.areas, 'normal');
+  const run = createRules(shipped).advance(state, 'depart').state.run;
+  const campText = `×${view.modifierMultiplierText}`;
+  const runText = `×${modifierMultiplier(run.modifiers, shipped.table).text}`;
+  expect(campText).toBe('×2.42');
+  expect(runText).toBe(campText);
 });
 
 test('AC86 接縫 A：修飾未開放、超過三個與同規則互斥均拒絕且不改配置', () => {

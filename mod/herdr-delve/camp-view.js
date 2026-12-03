@@ -1,4 +1,5 @@
 import { ladderCells } from './ladder.js';
+import { modifierMultiplier } from './rules.js';
 
 export function campView(state, table, areas, layer) {
   const modifiers = state.modifiers || [];
@@ -12,13 +13,14 @@ export function campView(state, table, areas, layer) {
   const layers = table.difficulty.fixed.map(entry => entry.code);
   for (let i = 1; i <= table.difficulty.affixPool.length; i++) layers.push(`affix${i}`);
   const modifierSummary = modifiers.length ? modifiers.join('、') : '未選';
-  const modifierMultiplier = modifiers.reduce((rate, code) => rate * table.modifiers.entries[code].multiplier, 1);
+  const modifierRate = modifierMultiplier(modifiers, table);
   return {
     carrySummary: `${state.carry.length}/${carryLimit}`,
     storageSummary: `${state.storage.length}/${storageCapacity}`,
     cells,
     modifierSummary,
-    modifierMultiplier,
+    modifierMultiplier: modifierRate.value,
+    modifierMultiplierText: modifierRate.text,
     frontier,
     nextCell: cells[Math.max(0, current + 1)] || frontier,
     sameAsRun: !state.run || state.cell === state.run.cell,
@@ -48,7 +50,7 @@ export function campView(state, table, areas, layer) {
   };
 }
 
-export function campRejectionTarget(state, section, rejection) {
+export function campRejectionTarget(state, section, rejection, modifiersUnlocked = true) {
   if (typeof rejection?.what !== 'string') return null;
   if (section === 'carry') {
     if (rejection.what === 'setCarry:') {
@@ -70,6 +72,7 @@ export function campRejectionTarget(state, section, rejection) {
   if (section === 'mods') {
     const match = /^setMods:(.*)$/.exec(rejection.what);
     if (match) {
+      if (!modifiersUnlocked) return 'header';
       const added = match[1].split(',').filter(code => code && !state.modifiers?.includes(code));
       if (added.length === 1) return added[0];
     }
