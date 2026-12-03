@@ -8,7 +8,7 @@ import { blockedNarrative, gameScene, statusMarkers, statusNarrative } from '../
 import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
-import { campPageCommand, campPreparation, campView } from '../mod/herdr-delve/camp-view.js';
+import { campPageCommand, campPreparation, campView, individualDetails, requestBatchRelease } from '../mod/herdr-delve/camp-view.js';
 
 const home = '/tmp/fake-home';
 const save = `${home}/data/herdr-delve/save.json`;
@@ -89,6 +89,35 @@ test('#104 接縫 B：瀏覽與收合不改下局、前線或存檔；出發只�
   await s.tick();
   expect(h.state.run.cell).toBe('z1:nightmare');
   expect(prep().canDepart).toBe(false);
+});
+
+test('#105 接縫 B：同種同分只展開指定個體的已知技能；取消批次不送出放生', async () => {
+  const s = sandbox(), state = newState(105, table);
+  state.storage = ['heavy', 'sweep'].map((skill, i) => ({
+    ...state.storage[0], sp: 'z1s04', id: i + 1, skills: [skill],
+  }));
+  s.files.set(save, JSON.stringify({ state }));
+  const h = await s.open(), before = s.files.get(save);
+  const view = { campPage: true, campSection: 'storage' };
+  const command = name => campPageCommand(view, `herdr-delve.${name}`);
+  const details = () => h.state.storage.map(ind => individualDetails(h, ind, view));
+  const score = Math.round(h.rules.score('z1s04', state.storage[0].trait, ['heavy']));
+  expect(details()).toEqual([null, null]);
+  command('toggleIndividual:1');
+  expect(details()).toEqual([`評分 ${score}　技能：${theme['skill:heavy']}`, null]);
+  command('toggleIndividual:2');
+  expect(details()).toEqual([null, `評分 ${score}　技能：${theme['skill:sweep']}`]);
+  command('toggleIndividual:2');
+  expect(details()).toEqual([null, null]);
+  const press = time => {
+    if (!requestBatchRelease(view, time)) h.intervene('releaseBatch');
+  };
+  press(100); command('cancelBatchRelease'); press(101);
+  await s.tick();
+  expect(s.files.get(save)).toBe(before);
+  press(102); await s.tick();
+  expect(h.state.storage.map(ind => ind.id)).toEqual([1]);
+  expect(h.state.currency).toBe(state.currency);
 });
 
 test('#103 接縫 B：多人帶出移除、購買升階及放生後，回饋仍對應原列', async () => {

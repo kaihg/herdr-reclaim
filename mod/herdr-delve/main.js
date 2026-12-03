@@ -3,7 +3,7 @@ import { Button, h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
 import { Expedition } from './host.js';
-import { campControls, campPageCommand, campPreparation, campView, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
+import { campControls, campPageCommand, campPreparation, campView, individualDetails, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
 import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
@@ -107,34 +107,63 @@ function campPage(game, narrow, view) {
   const selectedContent = () => {
     // All section navigation goes through campPageCommand.
     if (section === 'carry' || section === 'storage') {
-      const out = v_flex().gap(8);
-      const carry = new Set(state.carry);
-      out.child(div().text_size(16).child(section === 'carry' ? '帶出' : '倉庫'));
+      const out = v_flex().min_w(0).gap(8);
+      const carry = new Set(state.carry), storage = section === 'storage';
+      const names = state.storage.filter(ind => carry.has(ind.id)).map(ind => text(ind.sp));
+      out.child(div().text_size(16).child(`已選帶出 ${carry.size} 隻：${names.join('、')}`));
+      out.child(div().text_color(t.muted).child(storage ? `倉庫空間 ${state.storage.length}／${storageCapacity}` : `帶出上限 ${carryLimit} 隻`));
+      if (storage) {
+        const batch = v_flex().gap(3);
+        const count = game.rules.releaseBatchCount(state);
+        if (!count) batch.child(div().text_color(t.muted).child('批次放生：沒有符合條件的個體。'));
+        else if (view.releaseBatchUntil > now) {
+          batch.child(div().child(`將放生 ${count} 隻，無法復原；跳過異色、留著、已選帶出。`))
+            .child(h_flex().gap(12).child(control('releaseBatch', '確定放生')).child(link('cancelBatchRelease', '取消')));
+        } else batch.child(control('releaseBatch', '批次放生'));
+        response(batch, 'releaseBatch', '已完成批次放生');
+        out.child(batch);
+      }
+      const candidates = storage ? null : v_flex().gap(8);
       const released = section === 'storage' && receipt?.phase === 'success' && receipt.input.startsWith('release:');
       const releasedLine = () => response(out, receipt.row, `已放生：${text(receipt.species)}`);
       for (const [index, individual] of state.storage.entries()) {
         if (released && receipt.index === index) releasedLine();
         const picked = carry.has(individual.id);
-        const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? ' ✨' : ''}${individual.keep ? '・留著' : ''}`;
-        const row = div().flex().flex_wrap().items_center().gap(6).child(div().child(`${title}（評分 ${Math.round(game.rules.score(individual.sp, individual.trait, individual.skills))}）`));
+        const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? '・異色' : ''}${individual.keep ? '・留著' : ''}${picked ? '・已選帶出' : ''}`;
+        const row = v_flex().min_w(0).gap(3).p(6).bg(t.surface).child(div().child(title));
+        const details = individualDetails(game, individual, view);
+        const actions = div().flex().flex_wrap().items_center().gap(8)
+          .child(link(`toggleIndividual:${individual.id}`, details ? '收合詳情' : '查看詳情 ›'));
+        const finishActions = () => {
+          row.child(actions);
+          if (details) row.child(div().text_color(t.muted).child(details));
+        };
         if (section === 'carry') {
           const reason = picked && carry.size === 1 ? lastCarry : !picked && carry.size >= carryLimit ? '帶出數已滿。先移出另一隻，再加入這隻。' : '';
           const ids = picked ? state.carry.filter(id => id !== individual.id) : [...state.carry, individual.id];
-          out.child(row.child(control(`setCarry:${ids.join(',')}`, picked ? '移出帶出' : '加入帶出', reason)));
-          response(out, `setCarry:${individual.id}`, picked ? '已選為下局帶出' : '已移出帶出', reason);
+          actions.child(control(`setCarry:${ids.join(',')}`, picked ? '移出帶出' : '加入帶出', reason));
+          finishActions();
+          response(row, `setCarry:${individual.id}`, picked ? '已選為下局帶出' : '已移出帶出', reason);
         } else {
           const keep = `keep:${individual.id}`, release = `release:${individual.id}`;
-          out.child(row.child(control(keep, individual.keep ? '取消留著' : '留著')).child(control(release, '放生', picked)));
-          response(out, keep, individual.keep ? '已標記留著' : '已取消留著');
-          response(out, release, '', picked ? carriedRelease : '');
+          actions.child(control(keep, individual.keep ? '取消留著' : '留著'));
+          finishActions();
+          response(row, keep, individual.keep ? '已標記留著' : '已取消留著');
+          const reason = picked ? (state.storage.length === 1 ? `倉庫最後一隻。${carriedRelease}` : carriedRelease) : '';
+          const releaseArea = v_flex().gap(3).mt(4);
+          if (reason) response(releaseArea, release, '', reason);
+          else {
+            releaseArea.child(control(release, '放生'));
+            response(releaseArea, release, '');
+          }
+          row.child(releaseArea);
         }
+        if (storage || picked) out.child(row);
+        else candidates.child(row);
       }
       if (released && receipt.index === state.storage.length) releasedLine();
-      if (section === 'storage') {
-        const armed = view.releaseBatchUntil > Date.now();
-        const count = game.rules.releaseBatchCount(state);
-        out.child(control('releaseBatch', armed ? `確定放生 ${count} 隻？再按一次` : '批次放生'));
-        response(out, 'releaseBatch', '已完成批次放生');
+      if (!storage && state.storage.length > carry.size) {
+        out.child(div().text_color(t.muted).child('可選個體')).child(candidates);
       }
       return out;
     }
@@ -243,8 +272,10 @@ function campPage(game, narrow, view) {
     if (section) page.child(selectedContent());
     else page.child(preparation()).child(directory);
   } else {
-    const right = v_flex().flex_1().gap(10).child(preparation());
+    const right = v_flex().flex_1().min_w(0).gap(10);
+    if (section !== 'carry' && section !== 'storage') right.child(preparation());
     if (section) right.child(selectedContent());
+    if (section === 'carry' || section === 'storage') right.child(preparation());
     page.child(h_flex().items_start().gap(12).child(directory).child(right));
   }
   return page;

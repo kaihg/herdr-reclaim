@@ -11,6 +11,12 @@ export function campPreparation(game) {
   };
 }
 
+export function individualDetails(game, individual, view) {
+  if (view.detailId !== individual.id) return null;
+  const { sp, trait, skills } = individual;
+  return `評分 ${Math.round(game.rules.score(sp, trait, skills))}　技能：${skills.map(code => game.content.text(`skill:${code}`)).join('、')}`;
+}
+
 export function campView(state, table, areas, layer) {
   const modifiers = state.modifiers || [];
   const carryLimit = Math.min(modifiers.includes('soloCarry') ? 1 : table.capture.maxCarry,
@@ -121,10 +127,12 @@ export function campPageCommand(view, command) {
     return true;
   }
   if (action === 'closeCamp') {
+    view.releaseBatchUntil = 0;
     view.campPage = false;
     return true;
   }
   if (action === 'backCamp') {
+    view.releaseBatchUntil = 0;
     view.campSection = campSectionAfter(view.campSection, 'back');
     return true;
   }
@@ -132,12 +140,25 @@ export function campPageCommand(view, command) {
   if (sectionCommand) {
     const section = sectionCommand[1];
     if (!campSections.has(section)) return false;
+    view.releaseBatchUntil = 0;
     view.campSection = campSectionAfter(view.campSection, 'select', section);
     if (section === 'next') {
       view.campLayer = null;
       view.fullLadder = false;
     }
     return true;
+  }
+  if (view.campPage && (view.campSection === 'storage' || view.campSection === 'carry')) {
+    const details = /^toggleIndividual:(\d+)$/.exec(action);
+    if (details) {
+      const id = Number(details[1]);
+      view.detailId = view.detailId === id ? null : id;
+      return true;
+    }
+    if (action === 'cancelBatchRelease' && view.campSection === 'storage') {
+      view.releaseBatchUntil = 0;
+      return true;
+    }
   }
   if (action === 'toggleCampLadder' && view.campPage && view.campSection === 'next') {
     view.fullLadder = !view.fullLadder;
