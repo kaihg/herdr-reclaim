@@ -1,3 +1,4 @@
+import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
 import { routeHintSummary, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
@@ -1334,7 +1335,7 @@ const dieAt = (rules, state, areaIndex, step) => {
   return rules.advance(state, 'beat');
 };
 
-test('AC92 接縫 A：第五局同格、區域步序未更遠時成立卡關且同一段只紀錄一次', () => {
+test('AC92 接縫 A：第五局卡關紀錄文字包含局數與守門者主題名', () => {
   const rules = createRules(shipped);
   let state = rules.advance(newState(880, shipped.table), 'depart').state;
   for (let i = 1; i < shipped.table.hints.stuckRuns; i++) {
@@ -1346,6 +1347,8 @@ test('AC92 接縫 A：第五局同格、區域步序未更遠時成立卡關且�
   expect(fifth.state.stuck).toMatchObject({ count: 5, on: true, deepest: { area: 0, step: 4 } });
   expect(fifth.state.hintUnseen).toBe(true);
   expect(fifth.events.filter(event => event.kind === 'hint')).toHaveLength(1);
+  const hint = fifth.events.find(event => event.kind === 'hint' && event.hint === 'stuck');
+  expect(hintRecordText(shipped, hint)).toBe('連續 5 局死在屠夫附近');
   const sixth = dieAt(rules, fifth.state, 0, 4);
   expect(sixth.events.filter(event => event.kind === 'hint')).toHaveLength(0);
 });
@@ -1396,7 +1399,7 @@ test('AC93 接縫 A：換格出發重置卡關，打倒擋路守門者結束卡�
   expect(nextSegment.stuck.on).toBe(true);
 });
 
-test('AC94 接縫 A：第十次前線以下已通關格出發成立重刷且只提示一次', () => {
+test('AC94 接縫 A：第十局重刷紀錄文字包含局數與格子主題名', () => {
   const rules = createRules(shipped);
   let state = newState(884, shipped.table);
   state.cleared = ['z1:normal'];
@@ -1411,6 +1414,8 @@ test('AC94 接縫 A：第十次前線以下已通關格出發成立重刷且只�
   state = tenth.state;
   expect(state.farm).toMatchObject({ count: 10, on: true });
   expect(tenth.events.filter(event => event.kind === 'hint' && event.hint === 'farm')).toHaveLength(1);
+  const hint = tenth.events.find(event => event.kind === 'hint' && event.hint === 'farm');
+  expect(hintRecordText(shipped, hint)).toBe('連續 10 局重刷 第一生態區・普通');
   expect(state.run.cell).toBe('z1:normal');
   expect(state.cell).toBe('z1:normal');
   state = rules.advance(state, 'retreat').state;

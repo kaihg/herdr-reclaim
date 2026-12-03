@@ -7,6 +7,7 @@ import { campControls, campPageCommand, campRejectionTarget, campView, pendingIn
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { routeHintSummary, statusErrorText } from './status-message.js';
+import { hintRecordText } from './hint-message.js';
 import { props as modProps } from 'herdr';
 
 const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減半', fewerActive: '少一隻上場', noCapture: '不捕捉', soloCarry: '只帶一隻' };
@@ -76,10 +77,7 @@ function recordText(game, event) {
   const foes = values => values.map(f => `${text(f.sp)}×${f.count}`).join('・');
   if (event.kind === 'modifiersUnlocked') return '首次通關難度階梯第一格，修飾已開放';
   if (event.kind === 'storageFull') return `倉庫已滿，${event.count} 隻沒有入庫`;
-  if (event.kind === 'hint') {
-    if (event.hint === 'stuck') return `連續 ${event.count} 局死在${text(game.content.areas[event.area].gatekeeper)}附近`;
-    return `連續 ${event.count} 局重刷 ${cellTitle(game, event.cell)}`;
-  }
+  if (event.kind === 'hint') return hintRecordText(game.content, event);
   const captures = (event.captures || []).map(capture => `捕到${text(capture.sp)}（${text(capture.trait)}）${capture.isNew ? '（新）' : ''}${capture.shiny ? ' ✨' : ''}${capture.joined ? '' : capture.allLocked ? '，隊伍都鎖定，局末入庫' : '，沒有可替換夥伴，局末入庫'}`).join('；');
   const withCaptures = line => captures ? `${line}；${captures}` : line;
   if (event.kind === 'win') return withCaptures(text('encounterWin').replaceAll('{area}', text(event.area)).replaceAll('{foes}', foes(event.foes)));
