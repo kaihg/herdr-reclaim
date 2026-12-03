@@ -21,7 +21,7 @@ export function statusMarkers(game) {
   const { text } = game.content;
   const stuck = game.state?.stuck?.on && text('stuckMark');
   const farm = game.state?.farm?.on && text('farmMark');
-  return stuck && farm ? `${stuck}　${farm}` : stuck || farm || '';
+  return stuck && farm ? `${stuck} ${farm}` : stuck || farm || '';
 }
 
 export function statusNarrative(game, capacity = 28) {

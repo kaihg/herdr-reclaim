@@ -33,7 +33,7 @@ test('#100 具名事件優先；隨從在前也顯示守門者，窄句保留完
   const run = { area: 'area', cur: { kind: 'fight', units: [unit] } };
   const game = { state: { run }, content };
   expect(statusNarrative(game)).toBe(`${name}從荒廢的迴廊逼近`);
-  expect(statusNarrative(game, 14)).toBe(`${name}逼近`);
+  expect(statusNarrative(game, 14)).toBe(`遇${name}`);
   run.cur.units.push({ side: 'enemy', gatekeeper: true, sp: '守夜人' });
   expect(statusNarrative(game)).toBe('守門者守夜人擋住去路');
   run.cur = { kind: 'search' };

@@ -1659,11 +1659,11 @@ test('AC95 接縫 A：看見提示清除未讀旗標而不清除仍成立的卡�
 });
 test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續顯示', () => {
   const game = { state: { stuck: { on: true }, farm: { on: true }, run: null }, content: shipped };
-  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}在營地，等你出發`, '⚑ 卡關　↻ 重刷']);
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}在營地，等你出發`, '⚑ 卡關 ↻ 重刷']);
   game.state.run = { cell: 'z1:normal', area: 'z1a1', step: 2, cur: null };
-  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關　↻ 重刷']);
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關 ↻ 重刷']);
   game.resting = true;
-  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關　↻ 重刷']);
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關 ↻ 重刷']);
   expect(routeHintSummary(game.state)).toBe('⚑ 卡關：連續死亡，未超越這段最遠進度　↻ 重刷：連續重刷前線以下的已通關格子');
 });
 test('#100 接縫 A：同場連續出手維持敵名，從步間進入遭遇才換句', () => {

@@ -4,7 +4,7 @@ import { exec, settings } from 'herdr';
 import { statusMarkers, statusNarrative } from './status-message.js';
 
 const button = (label, action, colors, disabled) => {
-  const node = div().flex_shrink_0().px(8).py(4).rounded(4).bg(colors.surface).text_color(disabled ? colors.muted : colors.foreground);
+  const node = div().flex_shrink_0().px(6).py(4).rounded(4).bg(colors.surface).text_color(disabled ? colors.muted : colors.foreground);
   if (disabled) return node.child(label);
   return node.cursor_pointer().on_click((_event, click) => click.spawn(async () => {
     await exec('herdr-app', ['do', `herdr-delve.${action}`]);
@@ -13,7 +13,7 @@ const button = (label, action, colors, disabled) => {
 
 export function statusLine(view, colors) {
   const game = view.game;
-  const row = h_flex().size_full().items_center().justify_between().gap(8);
+  const row = h_flex().size_full().items_center().gap(4);
   row.child(div().flex_1().min_w(0).text_size(14).text_ellipsis().cursor_pointer()
     .on_size_change((size, cx) => {
       const capacity = Math.min(28, Math.floor(size.width / settings().zoom / 14));

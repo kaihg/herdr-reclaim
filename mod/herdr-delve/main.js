@@ -344,7 +344,7 @@ export default class Delve extends View {
     cx.spawn(async task => {
       await this.game.open((ms, tick) => task.timer.every(ms, async timer => {
         const changed = await tick();
-        if (changed && !this.game.closed && appWindow()?.visible) timer.notify();
+        if (changed && !this.game.closed && (this.part === 'status' || appWindow()?.visible)) timer.notify();
       }));
       if (!this.game.closed) task.notify();
     });
@@ -355,6 +355,13 @@ export default class Delve extends View {
           ? command.slice('herdr-delve.'.length) : command;
         if (normalized === 'openGame' || normalized === 'openCampFromStatus') {
           await openGameTab(this.game, normalized === 'openGame' ? 'showScene' : 'openCamp');
+          continue;
+        }
+        if (normalized === 'toggleErrorDetails') {
+          if (this.part !== 'status' && statusErrorText(this.game)) {
+            this.errorDetails = !this.errorDetails;
+            task.notify();
+          }
           continue;
         }
         if (normalized === 'showScene' && this.part === 'status') continue;
@@ -391,10 +398,7 @@ export default class Delve extends View {
     }
     if (error) {
       page.child(div().child(statusNarrative(g)))
-        .child(div().id('error-details').cursor_pointer().on_click((_e, click) => {
-          this.errorDetails = !this.errorDetails;
-          click.notify();
-        }).child(this.errorDetails ? '收合技術細節' : '查看技術細節 ›'));
+        .child(journalLink('toggleErrorDetails', this.errorDetails ? '收合技術細節' : '查看技術細節 ›', dispatchCommand, t));
       if (this.errorDetails) page.child(div().child(error));
       if (g.error || g.writeError) return page;
     }
