@@ -46,7 +46,7 @@ function freeze(value) {
 }
 
 export function loadContent(table, theme) {
-  fields(table, 'table', ['startArea', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
+  fields(table, 'table', ['startArea', 'hints', 'difficulty', 'composition', 'levelSpread', 'gatekeeperLevelBonus', 'gatekeeper', 'baseScrolls', 'scrollBeats', 'fightCap', 'deathSettlement', 'materials', 'modifiers', 'talents', 'areas', 'actions', 'search', 'combat', 'stat', 'roleStat', 'rarity', 'capture', 'traits', 'xp', 'skills', 'species', 'gatekeepers', 'starter']);
   const codes = new Set(['attack', 'encounterWin', 'wipe', 'searchResult', 'runEnd', 'flee', 'supply', 'levelUp', 'lock', 'unlock', 'captureAttempt', 'captureSuccess', 'storageFull']);
   function register(value, path) {
     code(value, path);
@@ -54,6 +54,9 @@ export function loadContent(table, theme) {
     codes.add(value);
   }
   const difficulty = table.difficulty;
+  fields(table.hints, 'table.hints', ['stuckRuns', 'farmRuns']);
+  num(table.hints.stuckRuns, 'table.hints.stuckRuns', { min: 1, integer: true });
+  num(table.hints.farmRuns, 'table.hints.farmRuns', { min: 1, integer: true });
   fields(difficulty, 'table.difficulty', ['fixed', 'affixBase', 'guardianAffixExcludes', 'currencyStep', 'affixPool']);
   if (!Array.isArray(difficulty.fixed) || difficulty.fixed.length !== 3) invalid('table.difficulty.fixed', '需要三個固定難度層');
   for (const [i, layer] of difficulty.fixed.entries()) {

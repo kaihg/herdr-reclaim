@@ -90,9 +90,13 @@ export function pendingInterventionText(input) {
   if (/^lock:\d+$/.test(input)) label = '切換夥伴鎖定';
   else if (/^setCell:/.test(input)) label = '選擇下一局格子';
   else if (/^setMods:/.test(input)) label = '選擇修飾';
+  else if (/^setCarry:/.test(input)) label = '調整帶出';
+  else if (/^keep:\d+$/.test(input)) label = '標記留著';
+  else if (/^release:\d+$/.test(input)) label = '放生個體';
+  else if (input === 'releaseBatch') label = '批次放生';
   else if (/^buyTalent:/.test(input)) label = '購買天賦';
   else label = ({ depart: '出發', retreat: '撤退', reserveRetreat: '預約撤退', cancelRetreat: '取消預約撤退' })[input] || input;
-  return `⏳ 已收到「${label}」，下一拍生效`;
+  return `[WAIT] 已收到「${label}」,下一拍生效`;
 }
 
 export function talentNodeLines(narrow, title, price) {

@@ -90,6 +90,19 @@ export class Expedition {
 
   get pendingIntervention() { return this.runtime.pending; }
   get rejection() { return this.runtime.rejection; }
+  showBadge() {
+    if (this.runtime.badgeOwned || typeof this.api.setBadge !== 'function') return false;
+    this.api.setBadge('!');
+    this.runtime.badgeOwned = true;
+    return true;
+  }
+
+  clearBadge() {
+    if (!this.runtime.badgeOwned || typeof this.api.setBadge !== 'function') return false;
+    this.api.setBadge('');
+    this.runtime.badgeOwned = false;
+    return true;
+  }
 
   claim(now) {
     const runtime = this.runtime;
@@ -243,6 +256,7 @@ export class Expedition {
         }
       }
       if (this.closed) return;
+      if (!this.readOnly && this.runtime.owner === this && this.state?.hintUnseen) this.showBadge();
       if (this.readOnly && this.runtime.owner === this) this.runtime.owner = null;
       this.lastTick = this.api.now();
       this.previousTick = this.lastTick;
@@ -300,9 +314,10 @@ export class Expedition {
     const carry = typeof input === 'string' && /^setCarry:(?:\d+(?:,\d+)*)?$/.test(input);
     const modifiers = typeof input === 'string' && /^setMods:(?:[a-zA-Z0-9]+(?:,[a-zA-Z0-9]+)*)?$/.test(input);
     const talent = typeof input === 'string' && /^buyTalent:(?:team|supply|catch|storage|power)$/.test(input);
+    const seen = input === 'hintSeen';
     if (this.closed || this.error || this.runtime.error || this.readOnly || !state || this.pendingIntervention) return false;
-    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell && !storage && !batch && !carry && !talent && !modifiers) return false;
-    if (input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5)))
+    if (!['depart', 'retreat', 'reserveRetreat', 'cancelRetreat'].includes(input) && !lock && !cell && !storage && !batch && !carry && !talent && !modifiers && !seen) return false;
+    if (seen ? !state.hintUnseen : input === 'depart' ? state.run !== null : lock ? !state.run?.team.some(member => member.id === Number(input.slice(5)))
       : modifiers ? false : storage || batch || carry || talent ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
@@ -363,7 +378,9 @@ export class Expedition {
         this.state = state;
         for (const event of events) {
           if (event.type === 'action') this.action = event;
+          if (event.type === 'hintSeen') this.clearBadge();
           if (event.type === 'reject') this.setRejection(event, now);
+          if (event.type === 'record' && event.kind === 'hint') this.showBadge();
         }
         const records = events.filter(event => event.type === 'record');
         if (records.length) await this.persistRecords(records);
@@ -385,7 +402,10 @@ export class Expedition {
       this.resting = false;
       const { state, events } = this.rules.advance(this.state, 'beat');
       this.state = state;
-      for (const event of events) if (event.type === 'action') this.action = event;
+      for (const event of events) {
+        if (event.type === 'action') this.action = event;
+        if (event.type === 'record' && event.kind === 'hint') this.showBadge();
+      }
       const records = events.filter(event => event.type === 'record');
       if (records.length) await this.persistRecords(records);
       this.publishRuntime();

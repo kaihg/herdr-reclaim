@@ -1,4 +1,5 @@
 {
+  "hints": { "stuckRuns": 5, "farmRuns": 10 },
   "startArea": "z1a1",
   "difficulty": {
     "fixed": [

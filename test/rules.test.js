@@ -1,3 +1,4 @@
+import { statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
@@ -1169,7 +1170,7 @@ test('AC6 接縫 A：購買指令採用 nextCommand 字串且目錄摘要顯示�
   expect(Object.values(state.talents).reduce((sum, value) => sum + value, 0)).toBe(1);
 });
 test('AC6 UI：天賦購買的按鈕與待生效提示共用完整文案', () => {
-  expect(pendingInterventionText('buyTalent:team')).toBe('⏳ 已收到「購買天賦」，下一拍生效');
+  expect(pendingInterventionText('buyTalent:team')).toBe('[WAIT] 已收到「購買天賦」,下一拍生效');
 });
 
 test('AC8 UI：窄版天賦節點將名稱與價格素材寶石分成上下兩行', () => {
@@ -1316,8 +1317,167 @@ test('AC86 UI：營地摘要顯示倍率與只帶一隻的帶出上限', () => {
   expect(view.modifierSummary).toBe('noScroll、soloCarry');
 });
 test('AC86 UI：修飾待生效提示使用統一文案，拒絕原因定位至新增修飾列', () => {
-  expect(pendingInterventionText('setMods:noScroll')).toBe('⏳ 已收到「選擇修飾」，下一拍生效');
+  expect(pendingInterventionText('setMods:noScroll')).toBe('[WAIT] 已收到「選擇修飾」,下一拍生效');
   const state = { ...newState(869, shipped.table), modifiers: ['fewerActive', 'noCapture', 'soloCarry'] };
   const target = campRejectionTarget(state, 'mods', { what: 'setMods:noScroll,fewerActive,noCapture,soloCarry' });
   expect(target).toBe('noScroll');
+});
+const dieAt = (rules, state, areaIndex, step) => {
+  const run = state.run;
+  run.areaIndex = areaIndex;
+  run.area = `z1a${areaIndex + 1}`;
+  run.step = step;
+  run.scrolls = 0;
+  run.cur = { kind: 'fight', t: 0, units: run.team.map((member, i) => ({
+    side: 'ally', sp: member.sp, member: i, alive: false, hp: 0, maxHp: member.maxHp,
+  })) };
+  return rules.advance(state, 'beat');
+};
+
+test('AC92 接縫 A：第五局同格、區域步序未更遠時成立卡關且同一段只紀錄一次', () => {
+  const rules = createRules(shipped);
+  let state = rules.advance(newState(880, shipped.table), 'depart').state;
+  for (let i = 1; i < shipped.table.hints.stuckRuns; i++) {
+    const result = dieAt(rules, state, 0, 4);
+    state = result.state;
+    expect(result.events.some(event => event.kind === 'hint' && event.hint === 'stuck')).toBe(false);
+  }
+  const fifth = dieAt(rules, state, 0, 4);
+  expect(fifth.state.stuck).toMatchObject({ count: 5, on: true, deepest: { area: 0, step: 4 } });
+  expect(fifth.state.hintUnseen).toBe(true);
+  expect(fifth.events.filter(event => event.kind === 'hint')).toHaveLength(1);
+  const sixth = dieAt(rules, fifth.state, 0, 4);
+  expect(sixth.events.filter(event => event.kind === 'hint')).toHaveLength(0);
+});
+
+test('AC92 接縫 A：更深區域或步序重新起算連續死亡', () => {
+  const rules = createRules(shipped);
+  let state = rules.advance(newState(881, shipped.table), 'depart').state;
+  for (let i = 0; i < 4; i++) state = dieAt(rules, state, 0, 4).state;
+  const deeper = dieAt(rules, state, 0, 5);
+  expect(deeper.state.stuck).toMatchObject({ count: 1, on: false, deepest: { area: 0, step: 5 } });
+  const deeperArea = dieAt(rules, deeper.state, 1, 1);
+  expect(deeperArea.state.stuck).toMatchObject({ count: 1, deepest: { area: 1, step: 1 } });
+});
+
+test('AC93 接縫 A：撤退不改變卡關連續計數', () => {
+  const rules = createRules(shipped);
+  let state = rules.advance(newState(882, shipped.table), 'depart').state;
+  for (let i = 0; i < 3; i++) state = dieAt(rules, state, 0, 4).state;
+  const retreated = rules.advance(state, 'retreat').state;
+  const resumed = rules.advance(retreated, 'depart').state;
+  const death = dieAt(rules, resumed, 0, 4);
+  expect(death.state.stuck).toMatchObject({ count: 4, on: false });
+});
+
+test('AC93 接縫 A：換格出發重置卡關，打倒擋路守門者結束卡關', () => {
+  const rules = createRules(shipped);
+  let state = rules.advance(newState(883, shipped.table), 'depart').state;
+  for (let i = 0; i < 3; i++) state = dieAt(rules, state, 0, 4).state;
+  state.unlocked.push('z1:nightmare');
+  state = rules.advance(state, 'setCell:z1:nightmare').state;
+  state = rules.advance(state, 'retreat').state;
+  state = rules.advance(state, 'depart').state;
+  expect(state.stuck).toMatchObject({ cell: 'z1:nightmare', count: 0, on: false });
+  state.stuck = { cell: state.run.cell, deepest: { area: 0, step: 4 }, count: 5, on: true };
+  state.run.cur = { kind: 'fight', t: 1, gatekeeper: 'z1g1', units: [
+    { side: 'ally', sp: 'z1s01', member: 0, alive: true, hp: 1, maxHp: 1 },
+    { side: 'enemy', sp: 'z1g1', gatekeeper: true, alive: false, hp: 0, maxHp: 1 },
+  ] };
+  const defeated = rules.advance(state, 'beat').state;
+  expect(defeated.stuck).toMatchObject({ count: 0, on: false });
+  let nextSegment = defeated;
+  for (let i = 0; i < shipped.table.hints.stuckRuns; i++) {
+    const death = dieAt(rules, nextSegment, 0, 4);
+    nextSegment = death.state;
+    expect(death.events.some(event => event.kind === 'hint' && event.hint === 'stuck'))
+      .toBe(i === shipped.table.hints.stuckRuns - 1);
+  }
+  expect(nextSegment.stuck.on).toBe(true);
+});
+
+test('AC94 接縫 A：第十次前線以下已通關格出發成立重刷且只提示一次', () => {
+  const rules = createRules(shipped);
+  let state = newState(884, shipped.table);
+  state.cleared = ['z1:normal'];
+  state.unlocked = ['z1:normal', 'z1:nightmare'];
+  for (let i = 1; i < shipped.table.hints.farmRuns; i++) {
+    state = rules.advance(state, 'depart').state;
+    expect(state.farm.count).toBe(i);
+    expect(state.farm.on).toBe(false);
+    state = rules.advance(state, 'retreat').state;
+  }
+  const tenth = rules.advance(state, 'depart');
+  state = tenth.state;
+  expect(state.farm).toMatchObject({ count: 10, on: true });
+  expect(tenth.events.filter(event => event.kind === 'hint' && event.hint === 'farm')).toHaveLength(1);
+  expect(state.run.cell).toBe('z1:normal');
+  expect(state.cell).toBe('z1:normal');
+  state = rules.advance(state, 'retreat').state;
+  const eleventh = rules.advance(state, 'depart');
+  expect(eleventh.events.filter(event => event.kind === 'hint')).toHaveLength(0);
+});
+
+test('AC94 接縫 A：手動更改下一局格子重置重刷計數，前線出發不累計', () => {
+  const rules = createRules(shipped);
+  let state = newState(885, shipped.table);
+  state.cleared = ['z1:normal'];
+  state.unlocked = ['z1:normal', 'z1:nightmare'];
+  state.farm = { count: 8, on: false };
+  state = rules.advance(state, 'setCell:z1:nightmare').state;
+  expect(state.farm).toEqual({ count: 0, on: false });
+  state = rules.advance(state, 'setCell:z1:normal').state;
+  state = rules.advance(state, 'depart').state;
+  expect(state.farm).toMatchObject({ count: 1, on: false });
+  state = rules.advance(state, 'setCell:z1:nightmare').state;
+  state = rules.advance(state, 'depart').state;
+  expect(state.farm).toEqual({ count: 0, on: false });
+});
+
+test('AC95 接縫 A：看見提示清除未讀旗標而不清除仍成立的卡關狀態', () => {
+  const rules = createRules(shipped);
+  const state = newState(886, shipped.table);
+  state.stuck = { cell: state.cell, deepest: { area: 0, step: 4 }, count: 5, on: true };
+  state.hintUnseen = true;
+  const seen = rules.advance(state, 'hintSeen');
+  expect(seen.state.hintUnseen).toBe(false);
+  expect(seen.state.stuck.on).toBe(true);
+  expect(seen.events).toEqual([{ type: 'hintSeen' }]);
+});
+test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續顯示', () => {
+  const game = { state: { stuck: { on: true }, farm: { on: true }, run: null }, content: { text: value => value } };
+  expect(statusNarrative(game)).toBe('在營地，等你出發　⚑ 卡關　↻ 重刷');
+  game.state.run = { cell: 'z1:normal', area: 'z1a1', step: 2, cur: null };
+  expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
+  game.resting = true;
+  expect(statusNarrative(game)).toContain('⚑ 卡關　↻ 重刷');
+});
+test('AC104 UI：出發、撤退、預約與營地改動都使用同一待生效句型', () => {
+  for (const [input, label] of [
+    ['depart', '出發'], ['retreat', '撤退'], ['reserveRetreat', '預約撤退'],
+    ['cancelRetreat', '取消預約撤退'], ['setCell:z1:normal', '選擇下一局格子'],
+    ['setMods:noScroll', '選擇修飾'], ['setCarry:1,2', '調整帶出'],
+  ]) {
+    expect(pendingInterventionText(input)).toBe(`[WAIT] 已收到「${label}」,下一拍生效`);
+  }
+});
+test('AC99 接縫 A：首次通關解鎖與捕捉都只留一般紀錄、不成立提示', () => {
+  const content = load(t => {
+    for (const area of t.areas) area.steps = 1;
+    t.gatekeeper.hp = 0.001;
+    t.gatekeeper.atk = 0.001;
+    t.gatekeeper.minions = 0;
+  });
+  const rules = createRules(content);
+  const cleared = until(rules, rules.advance(newState(899, content.table), 'depart').state,
+    events => events.some(event => event.kind === 'end' && event.outcome === 'clear'), 100);
+  expect(cleared.events.some(event => event.kind === 'modifiersUnlocked')).toBe(true);
+  expect(cleared.events.some(event => event.kind === 'hint')).toBe(false);
+  expect(cleared.state.hintUnseen).toBe(false);
+
+  const caught = captureScenario({ known: false, traitTier: 2, shiny: true, hp: 0.01, maxHp: 1, seed: 0 });
+  const result = caught.rules.advance(caught.state, 'beat');
+  expect(result.events.some(event => event.code === 'captureSuccess')).toBe(true);
+  expect(result.events.some(event => event.kind === 'hint')).toBe(false);
+  expect(result.state.hintUnseen).toBe(false);
 });

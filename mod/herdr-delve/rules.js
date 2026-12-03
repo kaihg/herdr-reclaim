@@ -28,8 +28,11 @@ export function newState(seed, table) {
     modifiersUnlocked: false,
     modifiers: [],
     cleared: [],
-    unlocked: [firstCell],
     cell: firstCell,
+    unlocked: [firstCell],
+    stuck: { cell: firstCell, deepest: null, count: 0, on: false },
+    farm: { count: 0, on: false },
+    hintUnseen: false,
     run: null,
   };
 }
@@ -41,6 +44,62 @@ export function newState(seed, table) {
 export function createRules({ table, areas }) {
   const areaList = Object.values(areas);
   function areaOf(code) { return areas[code]; }
+  function frontierIndex(state) {
+    const cells = ladderCells(table, areas);
+    const index = cells.findIndex(cell => !(state.cleared || []).includes(cell));
+    return index < 0 ? cells.length - 1 : index;
+  }
+
+  function startHintRun(state, cell, events) {
+    const cells = ladderCells(table, areas);
+    const selected = cells.indexOf(cell);
+    const eligible = selected >= 0 && selected < frontierIndex(state) && state.cleared.includes(cell);
+    const farm = state.farm || { count: 0, on: false };
+    if (!eligible) {
+      state.farm = { count: 0, on: false };
+      return;
+    }
+    const count = farm.count + 1;
+    const on = farm.on || count >= table.hints.farmRuns;
+    state.farm = { count, on };
+    if (!farm.on && on) {
+      state.hintUnseen = true;
+      events.push({ type: 'record', kind: 'hint', hint: 'farm', count, cell });
+    }
+  }
+
+  function clearStuck(state) {
+    const cell = state.run?.cell || state.stuck?.cell || state.cell;
+    state.stuck = { cell, deepest: null, count: 0, on: false };
+  }
+
+  function noteDeath(state, run, events) {
+    if (state.stuck?.cell !== run.cell) {
+      state.stuck = { cell: run.cell, deepest: null, count: 0, on: false };
+    }
+    const stuck = state.stuck;
+    const progress = { area: run.areaIndex, step: run.step };
+    const deeper = !stuck.deepest || progress.area > stuck.deepest.area
+      || (progress.area === stuck.deepest.area && progress.step > stuck.deepest.step);
+    if (deeper) {
+      stuck.deepest = progress;
+      stuck.count = 1;
+      stuck.on = false;
+    } else stuck.count++;
+    if (!stuck.on && stuck.count >= table.hints.stuckRuns) {
+      stuck.on = true;
+      state.hintUnseen = true;
+      events.push({ type: 'record', kind: 'hint', hint: 'stuck', count: stuck.count,
+        cell: run.cell, area: run.area });
+    }
+  }
+
+  function hintSeen(state) {
+    if (!state.hintUnseen) return { state, events: [] };
+    const next = clone(state);
+    next.hintUnseen = false;
+    return { state: next, events: [{ type: 'hintSeen' }] };
+  }
   function areasFor(cell) {
     const [zone] = cellParts(cell);
     return areaList.filter(area => area.code.startsWith(`${zone}a`));
@@ -136,6 +195,7 @@ export function createRules({ table, areas }) {
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix });
     const scrollTalents = table.talents.supply.slice(0, state.talents?.supply || 0).filter(node => node.effect === 'scroll').length;
     const modifierRate = modifierMultiplier(modifiers, table);
+    startHintRun(state, `${zone}:${difficulty}`, events);
     return { cell: `${zone}:${difficulty}`, areas: selectedAreas.map(entry => entry.code), area: area.code, areaIndex: 0,
       step: 1, action: 0, gains: 0, materials: { A: 0, B: 0, C: 0, D: 0, R: 0 },
       complete: false, level: 1, xp: 0, team, plan, cur: null,
@@ -426,6 +486,7 @@ export function createRules({ table, areas }) {
   }
   function finishRun(state, events, outcome) {
     const run = state.run;
+    if (outcome === 'death') noteDeath(state, run, events);
     const rate = settlementRate(run, outcome);
     const settled = Math.floor(run.gains * rate);
     const settledMaterials = settleMaterials(state, run, outcome);
@@ -795,6 +856,7 @@ export function createRules({ table, areas }) {
     writeBack(run, fight);
     events.push({ type: 'record', kind: 'win', step: run.step, area: run.area, actions: fight.t,
       foes: counts(fight.units.filter(u => u.side === 'enemy')), captures: fight.captures });
+    if (fight.gatekeeper) clearStuck(state);
     endStep(state, events);
   }
 
@@ -838,6 +900,7 @@ export function createRules({ table, areas }) {
       const operation = storageCommand(state, input);
       if (operation) return operation;
     }
+    if (input === 'hintSeen') return hintSeen(state);
     const cellMatch = typeof input === 'string' ? /^setCell:(.+)$/.exec(input) : null;
     if (cellMatch) {
       const cell = cellMatch[1];
@@ -849,6 +912,7 @@ export function createRules({ table, areas }) {
       }
       const next = clone(state);
       next.cell = cell;
+      if (next.cell !== state.cell) next.farm = { count: 0, on: false };
       if (next.run) next.run.campChanged = true;
       return { state: next, events: [{ type: 'action', code: 'setCell', cell }] };
     }
@@ -856,6 +920,7 @@ export function createRules({ table, areas }) {
       if (state.run) return { state, events: [] };
       const next = clone(state);
       const events = [];
+      if (next.stuck?.cell !== next.cell) next.stuck = { cell: next.cell, deepest: null, count: 0, on: false };
       next.run = startRun(next, events);
       return { state: next, events };
     }

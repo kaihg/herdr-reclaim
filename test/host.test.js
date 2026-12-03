@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
+import { newState, createRules } from '../mod/herdr-delve/rules.js';
 import { Expedition } from '../mod/herdr-delve/host.js';
+import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 
@@ -14,7 +16,7 @@ for (const mix of searchOnly.composition) { mix.encounters = 0; mix.searches = 1
 
 function sandbox(base = searchOnly) {
   const files = new Map(Object.entries({ table: base, theme }).map(([k, v]) => [`${home}/mods/herdr-delve/${k}.json`, JSON.stringify(v)]));
-  const world = { time: 100, agents: [root], terminals: [], machines: [{ name: null, layout: 'ready' }], panes: [], writes: [], readFailures: new Set() };
+  const world = { time: 100, agents: [root], terminals: [], machines: [{ name: null, layout: 'ready' }], panes: [], writes: [], badges: [], readFailures: new Set() };
   const runtimes = new Map();
   const api = { appHome: () => home, now: () => world.time, seed: () => 42, prepareDirectory: async () => {},
     runtime: directory => {
@@ -28,6 +30,7 @@ function sandbox(base = searchOnly) {
       if ((files.get(p) ?? null) !== expected) throw new Error('stale snapshot');
       files.set(p, text); world.writes.push(p);
     },
+    setBadge: value => world.badges.push(value),
   };
   async function open() {
     const host = new Expedition(api);
@@ -721,4 +724,56 @@ test('AC1 接縫 B：寫入失敗原因同步給 follower 且不阻止安全接�
     if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
     else globalThis.__herdrDelveRuntimes = previous;
   }
+});
+test('AC95 接縫 B：未讀提示重開重設一次徽章，看見提示只清除此 copy 的徽章', async () => {
+  const s = sandbox();
+  const state = newState(888, table);
+  state.hintUnseen = true;
+  s.files.set(save, JSON.stringify({ state, action: null }));
+  const first = await s.open();
+  expect(s.world.badges).toEqual(['!']);
+  first.state.hintUnseen = true;
+  await first.save();
+  await first.close();
+  s.restart();
+  const reopened = await s.open();
+  expect(s.world.badges).toEqual(['!', '!']);
+  expect(reopened.intervene('hintSeen')).toBe(true);
+  await s.tick();
+  expect(reopened.state.hintUnseen).toBe(false);
+  expect(s.world.badges).toEqual(['!', '!', '']);
+});
+
+test('AC98 接縫 B：沒有本 copy 點亮權時 hintSeen 不清除其他徽章', async () => {
+  const s = sandbox();
+  const state = newState(889, table);
+  state.hintUnseen = true;
+  s.files.set(save, JSON.stringify({ state, action: null }));
+  s.files.set(recordsPath, `${JSON.stringify({ type: 'record', kind: 'hint', hint: 'stuck', count: 5 })}\n`);
+  delete s.api.setBadge;
+  const host = await s.open();
+  expect(s.world.badges).toEqual([]);
+  expect(host.intervene('hintSeen')).toBe(true);
+  await s.tick();
+  expect(s.world.badges).toEqual([]);
+  expect(readRecords(s.files)).toHaveLength(1);
+});
+test('AC95 接縫 B：卡關成立寫一行並只點亮一次假 Dock 徽章', async () => {
+  const s = sandbox();
+  const content = loadContent(searchOnly, theme);
+  const rules = createRules(content);
+  const state = rules.advance(newState(890, content.table), 'depart').state;
+  state.stuck = { cell: state.run.cell, deepest: { area: 0, step: 4 }, count: 4, on: false };
+  state.run.step = 4;
+  state.run.scrolls = 0;
+  state.run.cur = { kind: 'fight', t: 0, units: state.run.team.map((member, i) => ({
+    side: 'ally', sp: member.sp, member: i, alive: false, hp: 0, maxHp: member.maxHp,
+  })) };
+  s.files.set(save, JSON.stringify({ state, action: null }));
+  const host = await s.open();
+  await s.tick();
+  await s.tick();
+  expect(host.state.hintUnseen).toBe(true);
+  expect(readRecords(s.files).filter(record => record.kind === 'hint')).toHaveLength(1);
+  expect(s.world.badges).toEqual(['!']);
 });
