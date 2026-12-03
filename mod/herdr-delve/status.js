@@ -2,10 +2,12 @@ import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { exec } from 'herdr';
 import { pendingInterventionText } from './camp-view.js';
+import { statusErrorText } from './status-message.js';
 
 function narrative(game) {
-  if (game.error) return game.error;
-  if (game.readOnly) return game.readOnlyMessage || '存檔目前唯讀。';
+  if (game.error) return statusErrorText(game.error);
+  if (game.writeError) return statusErrorText(game.writeError);
+  if (game.readOnly) return statusErrorText(game.readOnlyMessage || '存檔目前唯讀。');
   if (game.pendingIntervention) return pendingInterventionText(game.pendingIntervention);
   const run = game.state.run;
   let line;
@@ -33,7 +35,7 @@ const button = (label, action, colors, disabled) => {
 
 export function statusLine(game, colors) {
   const row = h_flex().size_full().items_center().justify_between().gap(8);
-  row.child(div().flex_1().min_w(0).cursor_pointer()
+  row.child(div().flex_1().min_w(0).text_ellipsis().cursor_pointer()
     .on_click((_event, click) => click.spawn(async () => {
       await exec('herdr-app', ['do', 'herdr-delve.openGame']);
     })).child(narrative(game)));

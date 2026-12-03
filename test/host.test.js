@@ -694,3 +694,31 @@ test('AC4 接縫 B：reload 接回共享存檔，只重設計時基準、不追�
     else globalThis.__herdrDelveRuntimes = previous;
   }
 });
+test('AC1 接縫 B：寫入失敗原因同步給 follower 且不阻止安全接手', async () => {
+  const s = sandbox();
+  const previous = globalThis.__herdrDelveRuntimes;
+  globalThis.__herdrDelveRuntimes = Object.create(null);
+  try {
+    s.api.runtime = undefined;
+    const owner = new Expedition(s.api);
+    await owner.open(() => {});
+    const follower = new Expedition(s.api);
+    await follower.open(() => {});
+    s.api.writeTextFile = async path => {
+      if (path === save) throw new Error('Permission denied (os error 13)');
+      throw new Error('unexpected write');
+    };
+    expect(owner.intervene('depart')).toBe(true);
+    s.world.time += 2000;
+    await owner.tick();
+    expect(owner.runtime.owner).toBeNull();
+    expect(owner.writeError).toContain('Permission denied');
+    s.world.agents = [];
+    expect(await follower.tick()).toBe(true);
+    expect(follower.runtime.owner).toBe(follower);
+    expect(follower.writeError).toBe(owner.writeError);
+  } finally {
+    if (previous === undefined) delete globalThis.__herdrDelveRuntimes;
+    else globalThis.__herdrDelveRuntimes = previous;
+  }
+});

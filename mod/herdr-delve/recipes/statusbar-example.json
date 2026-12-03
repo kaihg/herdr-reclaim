@@ -5,6 +5,7 @@
     {
       "id": "tabs-and-status",
       "type": "row",
+      "size": { "px": 40 },
       "children": [
         {
           "id": "tabs",

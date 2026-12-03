@@ -386,6 +386,7 @@ export default class Delve extends View {
         if (narrow !== this.narrow) { this.narrow = narrow; sizeCx.notify(); }
       });
     if (g.error) return page.child(div().child(g.error));
+    if (g.writeError) return page.child(div().child(g.writeError));
     if (!g.state || !g.content) return page.child(div().child(checking() ? '檢查中…' : '正在讀取冒險…'));
     const rejection = g.rejection;
     if (rejection && this.rejectionTimer !== rejection) {

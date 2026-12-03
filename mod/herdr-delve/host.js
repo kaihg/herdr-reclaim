@@ -14,7 +14,7 @@ function runtimeFor(api, directory) {
   const registry = globalThis.__herdrDelveRuntimes || (globalThis.__herdrDelveRuntimes = Object.create(null));
   return registry[directory] || (registry[directory] = {
     owner: null, queue: [], pending: null, state: null, action: null, records: null, error: null,
-    resting: false, version: 0, heartbeat: 0,
+    writeError: null, resting: false, version: 0, heartbeat: 0,
   });
 }
 
@@ -81,6 +81,7 @@ export class Expedition {
     this.resting = false;
     this.error = null;
     this.readOnly = false;
+    this.writeError = this.runtime.writeError || null;
     this.closed = false;
     this.closing = false;
     this.ready = false;
@@ -118,6 +119,7 @@ export class Expedition {
     runtime.version++;
     runtime.heartbeat = this.api.now();
     runtime.error = this.writeFailed ? null : this.error;
+    runtime.writeError = this.writeError;
     this.runtimeVersion = runtime.version;
   }
 
@@ -133,6 +135,7 @@ export class Expedition {
     if (runtime.pendingRecords !== undefined) this.pendingRecords = runtime.pendingRecords;
     if (runtime.nextRecordId !== undefined) this.nextRecordId = runtime.nextRecordId;
     this.error = runtime.error;
+    this.writeError = runtime.writeError || null;
     this.runtimeVersion = runtime.version;
     return true;
   }
@@ -280,8 +283,7 @@ export class Expedition {
         this.pendingRecords = null;
         await this.save();
       } catch (e) {
-        await this.yieldAfterWriteFailure(e);
-        this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`;
+        await this.yieldAfterWriteFailure(e, this.recordsPath);
       }
     };
     const pending = this.persisting ? this.persisting.then(persist) : persist();
@@ -337,6 +339,7 @@ export class Expedition {
     this.ticking = true;
     try {
       const now = this.api.now();
+      const versionBeforeClaim = this.runtimeVersion;
       this.lastTick = now;
       if (!this.claim(now)) {
         const changed = this.runtime.version !== this.runtimeVersion;
@@ -350,7 +353,7 @@ export class Expedition {
       }
       const elapsed = now - (this.previousTick ?? now - INTERVAL);
       this.previousTick = now;
-      if (elapsed > 2 * INTERVAL || elapsed <= 0) return false;
+      if (elapsed > 2 * INTERVAL || elapsed <= 0) return this.runtimeVersion !== versionBeforeClaim;
       const api = this.api;
       const moving = activity(api.agents(), api.terminals(), api.machines(), api.panes()) === 'moving';
       const input = this.interventions[0];
@@ -370,10 +373,10 @@ export class Expedition {
         this.publishRuntime();
         return true;
       }
-      if (!this.state.run || this.state.run.complete) return false;
+      if (!this.state.run || this.state.run.complete) return this.runtimeVersion !== versionBeforeClaim;
       if (!moving) {
         this.idleSince ??= now;
-        if (this.resting || now - this.idleSince < REST_DELAY) return false;
+        if (this.resting || now - this.idleSince < REST_DELAY) return this.runtimeVersion !== versionBeforeClaim;
         this.resting = true;
         this.publishRuntime();
         return true;
@@ -384,10 +387,7 @@ export class Expedition {
       this.state = state;
       for (const event of events) if (event.type === 'action') this.action = event;
       const records = events.filter(event => event.type === 'record');
-      if (records.length) {
-        try { await this.persistRecords(records); }
-        catch (e) { this.error = `存檔無法寫入：${this.recordsPath}：${e.message}`; }
-      }
+      if (records.length) await this.persistRecords(records);
       this.publishRuntime();
       return true;
     } finally { this.ticking = false; }
@@ -413,6 +413,8 @@ export class Expedition {
         this.runtime.saveText = this.previous;
         this.runtime.backupText = this.backup;
         this.recovered = false;
+        this.writeError = null;
+        this.runtime.writeError = null;
         this.migrated = false;
       } catch (e) {
         await this.yieldAfterWriteFailure(e);
@@ -423,10 +425,12 @@ export class Expedition {
     return pending.finally(() => { if (this.writing === pending) this.writing = null; });
   }
 
-  async yieldAfterWriteFailure(error) {
+  async yieldAfterWriteFailure(error, path = this.path) {
     if (this.runtime.owner !== this) return;
-    this.error = `存檔無法寫入：${this.path}：${error.message}`;
+    this.error = `存檔無法寫入：${path}：${error.message}`;
+    this.writeError = this.error;
     this.writeFailed = true;
+    this.runtime.writeError = this.writeError;
     this.runtime.owner = null;
     this.runtime.heartbeat = 0;
     this.runtime.error = null;
