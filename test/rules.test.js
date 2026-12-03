@@ -80,6 +80,107 @@ function battle({ skills, role = 'atk', enemies = 1, guardDraw = 0.65, specs, pa
   return started;
 }
 
+function traitBattle(trait, hp = 1000, patch) {
+  return battle({ skills: ['heavy', 'combo', 'sweep'], patch, after(state) {
+    Object.assign(state.run.team[0], { trait, skills: ['heavy'], hp });
+  } });
+}
+
+test.each([[500, 23.8], [501, 17]])('#96 接縫 A：半血以下攻擊 ×1.4，血量 %i 時傷害 %f', (hp, damage) => {
+  const { rules, state } = traitBattle('desperate', hp);
+  const { events } = rules.advance(state, 'beat');
+  expect(events.find(e => e.effect === 'hit').value).toBeCloseTo(damage, 10);
+});
+
+test('#96 接縫 A：礫皮只將自己的受擊傷害乘 0.85', () => {
+  const { rules, state } = traitBattle('grit');
+  const opened = rules.advance(state, 'beat').state;
+  const fight = opened.run.cur, enemy = fight.units.find(u => u.side === 'enemy');
+  fight.caught = true;
+  fight.units[0].taunt = 10;
+  enemy.next = 0;
+  enemy.atk = 10; // 固定入射威力，不讓難度層攻擊倍率進入減傷的基準。
+  enemy.skills = [];
+  const hit = rules.advance(opened, 'beat').events.find(e => e.effect === 'hit');
+  expect([hit.side, hit.target, hit.value]).toEqual(['enemy', 'z1s01', 8.5]);
+});
+
+test('#96 接縫 A：踏曉速度乘 1.2，首次出手也提前', () => {
+  const { rules, state } = traitBattle('first');
+  const ally = rules.advance(state, 'beat').state.run.cur.units[0];
+  expect(ally.spd).toBe(120);
+  expect(ally.next).toBeCloseTo(2 * 100 / 120, 10);
+});
+
+test.each([[500, 540], [990, 1000]])('#96 接縫 A：脈泉每次出手回 4%% 最大血，%i → %i', (hp, expected) => {
+  const { rules, state } = traitBattle('regen', hp);
+  expect(rules.advance(state, 'beat').state.run.cur.units[0].hp).toBe(expected);
+});
+
+test('#96 接縫 A：凝芒只增強技能 35%，改內容表即改傷害', () => {
+  for (const [patch, expected] of [[null, 22.95], [t => { t.traits.superb.empower.skill = 2; }, 34]]) {
+    const { rules, state } = traitBattle('empower', 1000, patch);
+    const first = rules.advance(state, 'beat');
+    expect(first.events.find(e => e.effect === 'hit').value).toBeCloseTo(expected, 10);
+    first.state.run.cur.units[0].next = 0;
+    const basic = rules.advance(first.state, 'beat').events.find(e => e.effect === 'hit');
+    expect([basic.code, basic.value]).toEqual(['attack', 10]);
+  }
+});
+
+test.each([[3, 2], [1, 1]])('#96 接縫 A：迴響短律的冷卻 %i → %i，至少為一', (cd, expected) => {
+  const { rules, state } = traitBattle('flow', 1000, t => { t.skills.heavy.cd = cd; });
+  expect(rules.advance(state, 'beat').state.run.cur.units[0].cd.heavy).toBe(expected);
+});
+
+test('#96 內容表缺階、缺效果欄位與錯誤型別均指出路徑', () => {
+  expect(() => load(t => { delete t.traits.notable; })).toThrow('table.traits.notable：缺欄位');
+  expect(() => load(t => { delete t.traits.superb.keepAffix.skill; })).toThrow('table.traits.superb.keepAffix.skill：缺欄位');
+  expect(() => load(t => { t.traits.notable.grit.taken = '0.85'; })).toThrow('table.traits.notable.grit.taken：需要數字');
+});
+
+test('#96 接縫 A：三階固定種子捕到各自的全部特質，可重播', () => {
+  const pools = [
+    ['tough', 'strong', 'quick'], ['grit', 'first', 'desperate', 'regen'], ['empower', 'flow', 'keepAffix'],
+  ];
+  expect(Object.values(table.traits).map(Object.keys)).toEqual(pools);
+  for (const [i, expected] of pools.entries()) {
+    const draw = () => [12, 0, 7, 18].map(seed => captureBeat({
+      targetSp: 'z1s01', known: false, hp: 0.01, maxHp: 1, traitTier: i + 1, seed,
+    }).state.run.caught[0].trait);
+    const codes = draw();
+    expect([...new Set(codes)]).toEqual(expected);
+    expect(draw()).toEqual(codes);
+  }
+});
+
+test.each([false, true])('#96 接縫 A：銘痕技能乘 1.15，只承接捕捉時的一個詞綴；有詞綴=%s', withAffix => {
+  const content = load(t => { t.combat.spread = 0; });
+  const { rules, state } = captureScenario({ content, targetSp: 'z1s01', teamSize: 1,
+    seed: 9, traitTier: 3, hp: 0.01, maxHp: 1 });
+  state.run.cur.units[1].affixes = withAffix ? ['strong', 'berserk'] : [];
+  const caught = rules.advance(state, 'beat').state;
+  const individual = caught.run.caught[0];
+  expect(individual.trait).toBe('keepAffix');
+  function strike(s) {
+    const fight = s.run.cur, actor = fight.units.find(u => u.side === 'ally' && u.trait === 'keepAffix');
+    expect(actor.affixes).toEqual(withAffix ? ['berserk'] : []);
+    for (const u of fight.units) {
+      u.next = 10;
+      if (u.side === 'enemy') Object.assign(u, { hp: 1000, type: 0, role: 'atk' });
+    }
+    Object.assign(actor, { next: 0, skills: ['heavy'], cd: {} });
+    const hit = rules.advance(s, 'beat').events.find(e => e.effect === 'hit');
+    expect(hit.value).toBeCloseTo(withAffix ? 28.9731 : 25.415, 10);
+  }
+  strike(caught);
+  const camp = rules.advance(caught, 'retreat').state;
+  camp.carry = [individual.id];
+  const next = rules.advance(camp, 'depart').state;
+  next.run.plan[0] = 'fight';
+  strike(rules.advance(next, 'beat').state);
+});
+
 function searchAtArea(content, areaIndex) {
   const { rules, state } = stateAtCell('z1:nightmare', 42, content);
   state.run.areaIndex = areaIndex;
@@ -158,7 +259,7 @@ test('第一次啟動配發 z1s01 並在帶出名單上', () => {
   expect(state.storage).toHaveLength(1);
   expect(state.storage[0]).toMatchObject({ id: 1, sp: 'z1s01' });
   expect(state.carry).toEqual([1]);
-  expect(shipped.table.traits[state.storage[0].trait]).toBeDefined();
+  expect(shipped.table.traits.plain[state.storage[0].trait]).toBeDefined();
 });
 
 

@@ -93,6 +93,10 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, recordTe
         if (seen) {
           const entry = gate ? table.gatekeepers[code] : table.species[code];
           line(`${text(`type:${entry.type}`)}・${gate ? '固定技能' : '候選技能'}：${entry.skills.map(skill => text(`skill:${skill}`)).join('、')}`);
+          if (!gate) {
+            const traits = new Set(state.storage.filter(ind => ind.sp === code && ind.trait).map(ind => text(ind.trait)));
+            if (traits.size) line(`倉庫：${[...traits].join('、')}`);
+          }
         }
         for (let part = 1; part <= unlocked; part++) line(text(loreCode(code, part)));
       }

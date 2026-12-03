@@ -39,6 +39,11 @@ const SKILL_FIELDS = {
   taunt: ['dur'], stance: ['mult', 'dur'], counter: ['ratio', 'dur'], cover: ['dur'],
   heal: ['power'], mend: ['power'], haste: ['mult', 'dur'], weaken: ['mult', 'dur'],
 };
+export const TRAIT_TIERS = Object.freeze(['plain', 'notable', 'superb']);
+const TRAIT_FIELDS = {
+  hp: ['hp'], atk: ['atk'], spd: ['spd'], taken: ['taken'], lowAtk: ['lowAtk', 'threshold'],
+  regen: ['regen'], skill: ['skill'], cdMinus: ['cdMinus'], inherit: ['skill'],
+};
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -232,12 +237,25 @@ export function loadContent(table, theme) {
   for (const [i, bonus] of table.capture.talentBonus.entries()) num(bonus, `table.capture.talentBonus[${i}]`, { min: 0, max: 1 });
   num(table.capture.healthFloor, 'table.capture.healthFloor', { min: 0, max: 1 });
 
-  object(table.traits, 'table.traits');
-  for (const [name, fx] of Object.entries(table.traits)) {
-    const path = `table.traits.${name}`;
-    code(name, path);
-    fields(fx, path, ['hp', 'atk', 'spd'].filter(k => Object.hasOwn(fx, k)));
-    for (const k of Object.keys(fx)) num(fx[k], `${path}.${k}`, { positive: true });
+  fields(table.traits, 'table.traits', TRAIT_TIERS);
+  const traitCodes = new Set();
+  for (const tier of TRAIT_TIERS) {
+    const group = table.traits[tier], root = `table.traits.${tier}`;
+    object(group, root);
+    if (!Object.keys(group).length) invalid(root, '需要至少一個特質');
+    for (const [name, fx] of Object.entries(group)) {
+      const path = `${root}.${name}`;
+      code(name, path);
+      if (traitCodes.has(name)) invalid(path, '特質代號重複');
+      traitCodes.add(name);
+      object(fx, path);
+      if (typeof fx.kind !== 'string' || !Object.hasOwn(TRAIT_FIELDS, fx.kind)) invalid(`${path}.kind`, '未知效果');
+      const keys = TRAIT_FIELDS[fx.kind];
+      fields(fx, path, ['kind', ...keys]);
+      for (const key of keys) num(fx[key], `${path}.${key}`, {
+        positive: true, integer: key === 'cdMinus', max: key === 'threshold' || key === 'regen' ? 1 : Infinity,
+      });
+    }
   }
 
   fields(table.xp, 'table.xp', ['perLevel', 'need', 'power', 'gatekeeperMultiplier']);
@@ -327,7 +345,7 @@ export function loadContent(table, theme) {
 
   fields(table.starter, 'table.starter', ['species', 'trait']);
   if (!Object.hasOwn(table.species, table.starter.species)) invalid('table.starter.species', '找不到物種代號');
-  if (!Object.hasOwn(table.traits, table.starter.trait)) invalid('table.starter.trait', '找不到特質代號');
+  if (!traitCodes.has(table.starter.trait)) invalid('table.starter.trait', '找不到特質代號');
 
   const s = table.search;
   fields(s, 'table.search', ['actions', 'base', 'areaStep', 'minFactor', 'maxFactor']);
@@ -352,7 +370,7 @@ export function loadContent(table, theme) {
   }
   for (const name of Object.keys(table.skills)) codes.add(`skill:${name}`);
   for (let type = 0; type < 6; type++) codes.add(`type:${type}`);
-  for (const name of Object.keys(table.traits)) codes.add(name);
+  for (const name of traitCodes) codes.add(name);
   for (const name of ['hero', 'captureVerb', 'idleAction', 'statusCamp', 'statusMarch', 'statusEnemy', 'statusRest',
     'stuckMark', 'farmMark', 'stuckRecord', 'farmRecord', 'pageRecord', 'returnRecord', 'clearRecord',
     'deathRecord', 'retreatRecord', 'unlockRecord', 'modsUnlocked', 'setCell', 'setMods', 'setCarry',

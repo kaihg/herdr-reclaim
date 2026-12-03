@@ -18,10 +18,16 @@ test('出貨主題包：逐項查詢內容表的地名、物種、技能名稱�
   const codes = [table.startArea, ...Object.keys(areas), ...Object.keys(journalZones(areas)),
     ...Object.keys(table.species), ...Object.keys(table.gatekeepers), ...table.actions, ...table.search.actions,
     ...table.composition.map(c => c.code), ...table.difficulty.fixed.map(d => d.code), ...table.difficulty.affixPool.map(a => a.code),
-    ...table.materials.ordinary, table.materials.rare, ...Object.keys(table.traits), ...Object.keys(table.skills),
+    ...table.materials.ordinary, table.materials.rare, ...Object.values(table.traits).flatMap(Object.keys), ...Object.keys(table.skills),
     ...Object.keys(table.skills).map(code => `skill:${code}`), ...Array.from({ length: 6 }, (_, i) => `type:${i}`)];
   for (const code of codes) requireText(code);
   for (const skill of Object.keys(table.skills)) expect(text(`skill:${skill}`)).not.toMatch(/[{}]/);
+});
+
+test('#96 新特質各有獨立中文名稱，不混入主題專詞', () => {
+  const names = ['grit', 'first', 'desperate', 'regen', 'empower', 'flow', 'keepAffix'].map(requireText);
+  expect(new Set(names).size).toBe(7);
+  for (const name of names) expect(name).not.toMatch(/\u8853\u58eb|\u5974\u5f79/);
 });
 
 test('出貨旅誌：實際圖鑑與難度階梯的每個里程碑都有獨立的單行正文', () => {

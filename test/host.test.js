@@ -48,6 +48,16 @@ function sandbox(base = searchOnly) {
     tick: async (dt = world.interval) => { world.time += dt; await world.tick(); } };
 }
 
+test.each([2, 3])('#96 接縫 B：讀取舊存檔的第 %i 階尋常特質，帶出仍用原倍率', async tier => {
+  const s = sandbox(), old = newState(42, table);
+  Object.assign(old.storage[0], { trait: 'tough', traitTier: tier });
+  s.files.set(save, JSON.stringify({ state: old, action: null }));
+  const host = await s.open();
+  expect(host.state.storage[0]).toEqual(old.storage[0]);
+  await host.depart();
+  expect(host.state.run.team[0].maxHp).toBeCloseTo(50.4, 10);
+});
+
 test('介入、步末、關閉才存；當機從最後一步邊界重開，正常關閉保留步中', async () => {
   const s = sandbox(), h = await s.open();
   expect(h.state.run).toBeNull();

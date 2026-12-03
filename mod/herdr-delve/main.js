@@ -486,6 +486,7 @@ export default class Delve extends View {
         for (const unit of units) {
           const member = unit.side === 'ally' ? run.team[unit.member] : null;
           const markers = [
+            unit.side === 'ally' && unit.trait ? `・${text(unit.trait)}` : '',
             unit.side === 'enemy' && !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2)
               ? `特質階級 ${unit.traitTier}${unit.shiny ? ' ✨' : ''}` : '',
             unit.affixes?.length ? `詞綴：${unit.affixes.map(code => text(code)).join('、')}` : '',
@@ -501,7 +502,7 @@ export default class Delve extends View {
     } else {
       scene.child(div().text_color(t.muted).child('我方'));
       for (const member of run.team) {
-        const row = div().child(`${member.locked ? '🔒 ' : ''}${text(member.sp)}　${Math.max(0, Math.round(member.hp))} / ${Math.round(member.maxHp)}${member.alive ? '' : '（倒下）'}`);
+        const row = div().child(`${member.locked ? '🔒 ' : ''}${text(member.sp)}${member.trait ? `・${text(member.trait)}` : ''}　${Math.max(0, Math.round(member.hp))} / ${Math.round(member.maxHp)}${member.alive ? '' : '（倒下）'}`);
         row.child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定'));
         scene.child(row);
       }

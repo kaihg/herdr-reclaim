@@ -1,3 +1,4 @@
+import { TRAIT_TIERS } from './content.js';
 import { cellParts, difficultyFor, ladderCells, unlocksAfterClear } from './ladder.js';
 import { clearPages, journalZones, observe, summarize, unlockPage, zoneComplete } from './journal.js';
 export function modifierMultiplier(modifiers, table) {
@@ -47,6 +48,10 @@ export function newState(seed, table) {
 export function createRules({ table, areas }) {
   const areaList = Object.values(areas);
   const zones = journalZones(areas);
+  const traitsByTier = TRAIT_TIERS.map(tier => Object.keys(table.traits[tier]));
+  // Older high-tier captures stored plain codes. Resolve effects by code, not tier.
+  const effects = Object.assign(Object.create(null), ...TRAIT_TIERS.map(tier => table.traits[tier]));
+  const affixes = new Map(table.difficulty.affixPool.map(fx => [fx.code, fx]));
   function checkCollection(state, events) {
     const [zone] = cellParts(state.run.cell);
     if (zoneComplete(zones[zone], state.dex, table.gatekeepers)) unlockPage(state, events, 'dex', zone);
@@ -156,7 +161,7 @@ export function createRules({ table, areas }) {
 
   const runTalents = state => state?.run?.talents ?? state?.talents;
 
-  function stats(level, sp, trait, gatekeeper = false, state = null) {
+  function stats(level, sp, trait, gatekeeper = false, state = null, retained = null) {
     const entity = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     const role = table.roleStat[entity.role];
     const areaStat = areaList[entity.area].stat;
@@ -166,10 +171,10 @@ export function createRules({ table, areas }) {
     let atk = table.stat.atk * role.atk * rarity * areaStat * scale;
     let spd = table.stat.spd * role.spd;
     if (gatekeeper) { hp *= table.gatekeeper.hp; atk *= table.gatekeeper.atk; }
-    const fx = trait ? table.traits[trait] : null;
-    if (fx?.hp) hp *= fx.hp;
-    if (fx?.atk) atk *= fx.atk;
-    if (fx?.spd) spd *= fx.spd;
+    const fx = effects[trait], affix = retained && affixes.get(retained.code);
+    hp *= (fx?.hp ?? 1) * (affix?.hp ?? 1);
+    atk *= (fx?.atk ?? 1) * (affix?.atk ?? 1);
+    spd *= (fx?.spd ?? 1) * (affix?.spd ?? 1);
     const purchased = Math.min(table.talents.power.length, Math.max(0, runTalents(state)?.power || 0));
     for (const node of table.talents.power.slice(0, purchased)) {
       if (node.effect === 'hp' || node.effect === 'all') hp *= 1 + node.bonus;
@@ -199,8 +204,9 @@ export function createRules({ table, areas }) {
     const carried = state.storage.filter(ind => ids.has(ind.id)).slice(0,
       Math.min(carryLimit(formation), teamLimit(formation)));
     const team = carried.map(ind => {
-      const st = stats(1, ind.sp, ind.trait, false, formation);
-      return { id: ind.id, sp: ind.sp, trait: ind.trait, skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
+      const st = stats(1, ind.sp, ind.trait, false, formation, ind.affix);
+      return { id: ind.id, sp: ind.sp, trait: ind.trait, affix: ind.affix ?? null,
+        skills: ind.skills.slice(), hp: st.hp, maxHp: st.hp, alive: true, locked: true };
     });
     const { area, plan, mix } = mixArea(state, 0, selectedAreas);
     events.push({ type: 'record', kind: 'composition', area: area.code, composition: mix, runStart: true });
@@ -337,7 +343,9 @@ export function createRules({ table, areas }) {
   }
 
   function makeUnit(state, side, sp, level, trait, hp, skills, member, gatekeeper = false, difficulty = 'normal') {
-    const st = stats(level, sp, trait, gatekeeper, side === 'ally' ? state : null);
+    const retained = side === 'ally' ? state.run.team[member].affix : null;
+    const st = stats(level, sp, trait, gatekeeper, side === 'ally' ? state : null, retained);
+    const fx = effects[trait];
     const ratio = st.hp ? hp / st.hp : 1;
     const species = gatekeeper ? table.gatekeepers[sp] : table.species[sp];
     const layer = difficultyFor(table, difficulty) || difficultyFor(table, 'normal');
@@ -345,7 +353,8 @@ export function createRules({ table, areas }) {
       side, sp, level, trait, skills: skills.slice(), member,
       role: species.role, type: species.type,
       hp, maxHp: st.hp, atk: st.atk, spd: st.spd, alive: hp > 0,
-      next: 100 / st.spd, cd: {}, taken: 1, skill: 1, cdMinus: 0, lowAtk: 1, regen: 0,
+      next: 100 / st.spd, cd: {}, taken: fx?.taken ?? 1, skill: fx?.skill ?? 1, cdMinus: fx?.cdMinus ?? 0,
+      lowAtk: fx?.lowAtk ?? 1, threshold: fx?.threshold, regen: fx?.regen ?? 0,
       taunt: 0, stance: 0, stanceMult: 1, counter: 0, counterRatio: 0,
       cover: 0, coverBy: null, coverUntil: 0, weak: 0, dot: 0, dotLeft: 0, dotCode: '',
       gatekeeper, affixes: [],
@@ -360,15 +369,17 @@ export function createRules({ table, areas }) {
         : table.difficulty.affixPool;
       const count = Math.min(layer.affixLevel, pool.length);
       unit.affixes = shuffle(state, pool.slice()).slice(0, count).map(affix => affix.code);
-      for (const code of unit.affixes) {
-        const affix = table.difficulty.affixPool.find(entry => entry.code === code);
+    } else if (retained) unit.affixes.push(retained.code);
+    for (const code of unit.affixes) {
+      const affix = affixes.get(code);
+      if (!retained) {
         if (affix.hp) { unit.hp *= affix.hp; unit.maxHp *= affix.hp; }
         if (affix.atk) unit.atk *= affix.atk;
         if (affix.spd) { unit.spd *= affix.spd; unit.next = 100 / unit.spd; }
-        if (affix.immune) unit.immuneType = Math.floor(rand(state) * TYPE_COUNT);
-        if (affix.leech) unit.leech = affix.leech;
-        if (affix.thorns) unit.thorns = affix.thorns;
       }
+      if (affix.immune) unit.immuneType = retained ? retained.immuneType : Math.floor(rand(state) * TYPE_COUNT);
+      if (affix.leech) unit.leech = affix.leech;
+      if (affix.thorns) unit.thorns = affix.thorns;
     }
     if (side === 'enemy' && !gatekeeper) {
       const chances = layer.trait.slice();
@@ -455,7 +466,7 @@ export function createRules({ table, areas }) {
       run.level++;
       events.push({ type: 'level', level: run.level });
       for (const member of run.team) {
-        const st = stats(run.level, member.sp, member.trait, false, state);
+        const st = stats(run.level, member.sp, member.trait, false, state, member.affix);
         if (member.alive) member.hp = Math.min(st.hp, (member.hp / member.maxHp) * st.hp);
         else member.hp = 0;
         member.maxHp = st.hp;
@@ -539,7 +550,7 @@ export function createRules({ table, areas }) {
     return unit.spd * (fight.haste[unit.side] > fight.t ? fight.hasteMult : 1);
   }
   function atkOf(fight, unit) {
-    return unit.atk * (unit.weak > fight.t ? fight.weakMult : 1) * (unit.hp < unit.maxHp * 0.5 ? unit.lowAtk : 1);
+    return unit.atk * (unit.weak > fight.t ? fight.weakMult : 1) * (unit.hp <= unit.maxHp * unit.threshold ? unit.lowAtk : 1);
   }
 
   function pickTarget(state, fight, unit) {
@@ -722,7 +733,7 @@ export function createRules({ table, areas }) {
       if ((unit.cd[name] || 0) > 0) continue;
       const skill = table.skills[name];
       if (useSkill(state, events, fight, unit, name, skill)) {
-        unit.cd[name] = Math.max(0, skill.cd - unit.cdMinus);
+        unit.cd[name] = unit.cdMinus ? Math.max(1, skill.cd - unit.cdMinus) : skill.cd;
         return;
       }
     }
@@ -769,13 +780,18 @@ export function createRules({ table, areas }) {
     const species = table.species[target.sp];
     const candidates = shuffle(state, species.skills.slice(), randCapture);
     const skills = candidates.slice(0, randCapture(state) < table.capture.oneSkillChance ? 1 : 2);
-    const traits = Object.keys(table.traits);
+    const traits = traitsByTier[traitTier - 1];
     const trait = traits[Math.floor(randCapture(state) * traits.length)];
+    let affix = null;
+    if (effects[trait].kind === 'inherit' && target.affixes?.length) {
+      const code = target.affixes[Math.floor(randCapture(state) * target.affixes.length)];
+      affix = affixes.get(code).immune ? { code, immuneType: target.immuneType } : { code };
+    }
     const individual = {
       id: state.nextId++, sp: target.sp, trait, traitTier, shiny,
-      skills, affix: null, keep: false,
+      skills, affix, keep: false,
     };
-    const memberStats = stats(run.level, target.sp, trait, false, state);
+    const memberStats = stats(run.level, target.sp, trait, false, state, affix);
     const healthRatio = Math.max(table.capture.healthFloor, target.hp / target.maxHp);
     const captured = { ...individual, hp: memberStats.hp * healthRatio, maxHp: memberStats.hp, alive: true, locked: false };
     if (!Array.isArray(run.caught)) run.caught = [];

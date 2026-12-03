@@ -136,9 +136,22 @@
     "healthFloor": 0.25
   },
   "traits": {
-    "tough": { "hp": 1.12 },
-    "strong": { "atk": 1.12 },
-    "quick": { "spd": 1.1 }
+    "plain": {
+      "tough": { "kind": "hp", "hp": 1.12 },
+      "strong": { "kind": "atk", "atk": 1.12 },
+      "quick": { "kind": "spd", "spd": 1.1 }
+    },
+    "notable": {
+      "grit": { "kind": "taken", "taken": 0.85 },
+      "first": { "kind": "spd", "spd": 1.2 },
+      "desperate": { "kind": "lowAtk", "lowAtk": 1.4, "threshold": 0.5 },
+      "regen": { "kind": "regen", "regen": 0.04 }
+    },
+    "superb": {
+      "empower": { "kind": "skill", "skill": 1.35 },
+      "flow": { "kind": "cdMinus", "cdMinus": 1 },
+      "keepAffix": { "kind": "inherit", "skill": 1.15 }
+    }
   },
   "xp": { "perLevel": 11, "need": 25, "power": 1.6, "gatekeeperMultiplier": 5 },
   "skills": {
