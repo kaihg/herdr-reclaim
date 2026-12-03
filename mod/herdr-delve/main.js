@@ -13,7 +13,7 @@ import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from '
 import { currentAlly, healthText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { journalCommand } from './journal-reading.js';
-import { journalLink, renderJournal } from './journal-view.js';
+import { importantLine, journalLink, renderJournal } from './journal-view.js';
 import { phrase } from './theme-text.js';
 import { props as modProps } from 'herdr';
 
@@ -412,7 +412,7 @@ export default class Delve extends View {
     const text = g.content.text;
     const narrow = this.narrow;
     if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
-    if (this.journal) return renderJournal(page, g, this, t, dispatchCommand, cellTitle, recordText);
+    if (this.journal) return renderJournal(page, g, this, t, dispatchCommand, cellTitle);
     if (this.campPage) {
       if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
         const deadline = this.releaseBatchUntil;
@@ -476,7 +476,7 @@ export default class Delve extends View {
     }
     records.child(note('最近紀錄'));
     if (!g.records.length) records.child(note(run ? '還沒走完第一步。' : '還沒出發。'));
-    if (moment.pinned) records.child(div().text_color(t.accent).child(recordText(g, moment.pinned)));
+    if (moment.pinned) records.child(importantLine(recordText(g, moment.pinned), t));
     let slots = moment.pinned ? 3 : 4, start = g.records.length;
     while (start && slots) if (g.records[--start] !== moment.pinned) slots--;
     for (let i = start; i < g.records.length; i++) {

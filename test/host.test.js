@@ -733,6 +733,37 @@ test('#94 接縫 B：局中購買排隊，下一拍存永久天賦與舊卷數�
   await reopened.close();
 });
 
+test('#109 接縫 B：跨局閱讀舊組成與殘頁僅顯示篇名，翻頁及展開數量不改寫檔案', async () => {
+  const s = sandbox(), setup = await s.open();
+  await setup.depart();
+  await setup.close();
+  s.restart();
+  const rows = [
+    { kind: 'composition', area: 'z1a1', composition: 'balanced' },
+    { kind: 'page', page: 'page:gate:z1g1' },
+    { kind: 'composition', area: 'z1a1', composition: 'even', runStart: true },
+    { kind: 'page', page: 'page:missing' },
+  ];
+  const log = rows.map(row => JSON.stringify(row)).join('\n') + '\n';
+  s.files.set(recordsPath, log);
+  const before = s.files.get(save), h = await s.open(), view = { game: h };
+  journalCommand(view, 'openRecords');
+  expect(view.journal.period).toBe('current');
+  expect(recordText(h, h.records[3])).toContain('page:missing');
+  journalCommand(view, 'journalOffset:12');
+  journalCommand(view, 'toggleRecordCount');
+  expect(view.journal).toMatchObject({ offset: 12, showCount: true });
+  journalCommand(view, 'recordRun:previous');
+  expect(view.journal).toMatchObject({ period: 'previous', offset: 0, showCount: false });
+  expect(recordText(h, h.records[0])).toBe(`${theme.z1a1}：${theme.even}`);
+  expect(h.records[0].composition).toBe('balanced');
+  expect(recordText(h, h.records[1])).toBe('解鎖殘頁：〈少一副碗筷〉');
+  expect(h.content.text(h.records[1].page)).toEndWith('一個也沒有碰響。');
+  journalCommand(view, 'closeJournal');
+  expect(s.files.get(save)).toBe(before);
+  expect(s.files.get(recordsPath)).toBe(log);
+});
+
 test('#108 接縫 B：未入庫不必展開，零值可查；切頁不寫入或洩漏前頁詳情', async () => {
   const s = sandbox(), game = await s.open(), view = { game };
   await game.depart();

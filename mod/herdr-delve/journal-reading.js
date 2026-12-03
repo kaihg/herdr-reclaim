@@ -27,10 +27,22 @@ export function journalCommand(view, cmd) {
   const j = view.journal;
   if (!j || typeof cmd !== 'string') return false;
   const [action, value] = cmd.split(':');
+  if (cmd === 'toggleRecordCount' && j.section === 'records') {
+    j.showCount = !j.showCount;
+    return true;
+  }
   if (action === 'journalSection' && Object.hasOwn(sections, value)) j.section = value;
-  else if (action === 'recordRun' && ['current', 'previous'].includes(value)) j.period = value;
+  else if (action === 'recordRun' && j.section === 'records' && ['current', 'previous'].includes(value)) {
+    j.period = value;
+    j.showCount = false;
+    view.recordsScroll?.scroll_to_item(0);
+  }
   else if (action === 'journalDetail') { j.detail = j.detail === value ? null : value; return true; }
-  else if (action === 'journalOffset' && /^\d+$/.test(value)) { j.offset = Number(value); return true; }
+  else if (action === 'journalOffset' && /^\d+$/.test(value)) {
+    j.offset = Number(value);
+    if (j.section === 'records') view.recordsScroll?.scroll_to_item(0);
+    return true;
+  }
   else return false;
   j.detail = null;
   j.offset = 0;

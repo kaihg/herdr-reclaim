@@ -1,4 +1,4 @@
-import { phrase } from './theme-text.js';
+import { pageTitle, phrase } from './theme-text.js';
 import { hintRecordText } from './hint-message.js';
 
 export function cellTitle(game, cell) {
@@ -32,12 +32,16 @@ export function recordText(game, event) {
   const captures = event.captures?.map(capture => captureText(text, capture)).join('；');
   const stepResult = line => [captures, line, event.level && phrase(text, 'levelUp', { level: event.level })].filter(Boolean).join('；');
   switch (event.kind) {
-    case 'page': return phrase(text, 'pageRecord', { page: text(event.page) });
+    case 'page': return phrase(text, 'pageRecord', { page: pageTitle(text(event.page)) || event.page });
     case 'migration': case 'recovery': return event.message;
     case 'modifiersUnlocked': return text('modsUnlocked');
     case 'storageFull': return phrase(text, 'storageFull', { count: event.count });
     case 'hint': return hintRecordText(game.content, event);
-    case 'composition': return `${text(event.area)}：${text(event.composition)}`;
+    case 'composition': {
+      // Historical records used "balanced" for the mix now named "even".
+      const mix = event.composition === 'balanced' ? 'even' : event.composition;
+      return `${text(event.area)}：${text(mix)}`;
+    }
     case 'win': case 'wipe': {
       const foes = event.foes.map(f => `${text(f.sp)}×${f.count}`).join('・');
       const result = phrase(text, event.kind === 'win' ? 'encounterWin' : 'wipe', { area: text(event.area), foes });
@@ -66,6 +70,11 @@ export function recordText(game, event) {
   }
 }
 
+export function importantRecord(row) {
+  return !!(row.level || row.gatekeeper || row.captures?.length || row.kind === 'supply' ||
+    (row.kind === 'end' && (row.outcome === 'clear' || row.outcome === 'death')));
+}
+
 // Live captures belong to the encounter until its one step record is written. The
 // latest important row then stays pinned; ordinary steps cannot evict it.
 export function sceneMoments(game) {
@@ -75,8 +84,7 @@ export function sceneMoments(game) {
   let betweenSteps = !!run && !run.cur;
   for (let i = game.records.length - 1; i >= 0; i--) {
     const row = game.records[i];
-    if (row.level || row.gatekeeper || row.captures?.length || row.kind === 'supply' ||
-        (row.kind === 'end' && (row.outcome === 'clear' || row.outcome === 'death'))) {
+    if (importantRecord(row)) {
       const live = [];
       if (betweenSteps && row.kind !== 'end' && row.captures?.length) live.push(captureText(text, row.captures[0]));
       if (betweenSteps && row.level) live.push(phrase(text, 'levelUp', { level: row.level }));
