@@ -1,4 +1,4 @@
-# herdr-reclaim
+# herdr-delve
 
 加進 herdr 的文字 MUD 風放置 roguelite：平常只是使用者 layout 裡的一行狀態列，打開遊戲 tab 才看到全貌；一位主角帶著夥伴自動冒險、成長，玩家只在少數時點介入。
 

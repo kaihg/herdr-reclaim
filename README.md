@@ -8,7 +8,7 @@ herdr 裡的文字放置遊戲。有 agent 工作時，主角帶著夥伴冒險�
 
 **安裝前先看：**mod 讀取 herdr 回報的 agent 工作狀態、終端與子終端的關係、機器連線狀態、pane 和 tab 資訊；不讀終端輸出、對話或專案檔案，也不連網。計時與模擬在 herdr 視窗內執行。mod 讀取隨附的內容表與主題包，並在 `data/herdr-delve/` 讀寫存檔、備份與紀錄。**mod 執行時**只呼叫兩種外部指令：`mkdir -p` 建立存檔資料夾，`herdr-app do` 開啟或選取遊戲 tab、傳送遊戲指令。沒有外部 hook 或常駐程序，不綁預設快捷鍵，不碰 `keys.json`。
 
-1. 在 herdr 顯示想放狀態列的 layout。請你的 agent：「依 herdr 的 add 流程和 [RECIPE.md](RECIPE.md) 安裝 [herdr-delve](https://github.com/kaihg/herdr-reclaim)，只放進現在這份 layout。」**安裝時**由 agent 複製 mod 檔案，並修改目標 layout 的 JSON；若是內建版，要先取得你的同意才建立並切到個人副本。
+1. 在 herdr 顯示想放狀態列的 layout。請你的 agent：「依 herdr 的 add 流程和 [RECIPE.md](RECIPE.md) 安裝 [herdr-delve](https://github.com/kaihg/herdr-delve)，只放進現在這份 layout。」**安裝時**由 agent 複製 mod 檔案，並修改目標 layout 的 JSON；若是內建版，要先取得你的同意才建立並切到個人副本。
 2. 在已開啟的 space 點狀態列文字，或在指令面板選「主角冒險：遊戲 tab」。第一次會停在營地，按「出發」。要調整下一局，選「主角冒險：營地頁」。
 3. 遊戲 tab 先顯示當下場景、回城卷與撤退入口。遭遇中可直接看雙方的血量條、血量數字與目前動作；窄而矮的視窗會把撤退預約排在遭遇之後。要看經驗或這一局找到的貨幣，展開「路線與詳細資料」。
 

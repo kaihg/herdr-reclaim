@@ -1,12 +1,12 @@
-# herdr-reclaim
+# herdr-delve
 
-方向重新規劃中，尚無企劃與程式碼。
+herdr 裡的文字放置 roguelite mod：有 agent 在工作時，主角帶著夥伴在地牢推進。規格見 issue #77，用語見 `CONTEXT.md`。
 
 ## Agent skills
 
 ### Issue tracker
 
-議題記錄在 GitHub Issues（`kaihg/herdr-reclaim`），使用 `gh` CLI 操作。See `docs/agents/issue-tracker.md`.
+議題記錄在 GitHub Issues（`kaihg/herdr-delve`），使用 `gh` CLI 操作。See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
