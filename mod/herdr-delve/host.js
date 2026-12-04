@@ -264,7 +264,7 @@ export class Expedition {
       this.previousTick = this.lastTick;
       if (this.runtime.owner === this) this.publishRuntime();
       else this.syncRuntime();
-      every(INTERVAL, () => this.tick());
+      every(INTERVAL, after => this.tick(after));
     } catch (e) {
       this.playerError = e.playerMessage;
       this.error = e.message.startsWith('內容表無法載入：') ? e.message : `存檔無法載入：${this.path}：${e.message}`;
@@ -358,39 +358,41 @@ export class Expedition {
 
   depart() { return this.intervene('depart'); }
 
-  isMoving() {
+  readActivity() {
     const api = this.api;
-    return activity(api.agents(), api.terminals(), api.machines(), api.panes()) === 'moving';
+    const sample = activity(api.agents(), api.terminals(), api.machines(), api.panes(), this.workers);
+    this.workers = sample.workers;
+    return sample;
   }
 
-  sampleRest(now, moving) {
-    if (moving || !this.state?.run || this.state.run.complete) {
+  sampleRest(now, sample, after) {
+    if (!this.state?.run || this.state.run.complete || sample.state === 'moving') {
       this.idleSince = null;
       this.resting = false;
       this.restTimer?.cancel();
       this.restTimer = null;
-    } else {
-      this.idleSince ??= now;
-      this.resting = now - this.idleSince >= REST_DELAY;
+      return;
     }
-  }
-
-  // Herdr redraws a view on live activity changes. Give that copy its own
-  // one-shot deadline; presentation must not wait for either simulation timer.
-  observeRest(after) {
-    if (!this.ready || this.closed || this.closing || this.error || this.readOnly) return;
-    const now = this.api.now();
-    this.sampleRest(now, this.state?.run && !this.state.run.complete && this.isMoving());
-    if (this.idleSince == null || this.resting || this.restTimer) return;
+    this.idleSince ??= Math.min(now, sample.stoppedAt ?? now);
+    this.resting = now - this.idleSince >= REST_DELAY;
+    if (!after || this.resting || this.restTimer) return;
     this.restTimer = after(this.idleSince + REST_DELAY - now, () => {
       this.restTimer = null;
-      if (this.closed || this.closing || this.resting) return false;
-      this.sampleRest(this.api.now(), this.isMoving());
+      if (this.closed || this.closing) return false;
+      this.observeRest();
       return true;
     });
   }
 
-  async tick() {
+  // Render delivery is not the stop time. Both clocks (render and existing
+  // tick) can arm this view's one-shot from the same source report.
+  observeRest(after) {
+    if (!this.ready || this.closed || this.closing || this.error || this.readOnly) return;
+    const active = this.state?.run && !this.state.run.complete;
+    this.sampleRest(this.api.now(), active ? this.readActivity() : null, after);
+  }
+
+  async tick(after) {
     if (this.closed || this.closing || this.error || this.runtime.error || this.readOnly || this.ticking) return false;
     this.ticking = true;
     try {
@@ -400,7 +402,9 @@ export class Expedition {
       if (!this.claim(now)) {
         const changed = this.runtime.version !== this.runtimeVersion;
         if (changed || this.runtime.error) this.syncRuntime();
-        return changed;
+        const wasResting = this.resting;
+        this.observeRest(after);
+        return changed || this.resting !== wasResting;
       }
       // A different copy may have queued departure while this owner was idle.
       // Consume its view revision even when there is no simulation step to publish.
@@ -412,8 +416,11 @@ export class Expedition {
       }
       const elapsed = now - (this.previousTick ?? now - INTERVAL);
       this.previousTick = now;
-      if (elapsed > 2 * INTERVAL || elapsed <= 0) return this.runtimeVersion !== versionBeforeClaim;
-      const moving = this.isMoving();
+      const sample = this.readActivity(), moving = sample.state === 'moving';
+      const wasResting = this.resting;
+      this.sampleRest(now, sample, after);
+      const viewChanged = this.resting !== wasResting || this.runtimeVersion !== versionBeforeClaim;
+      if (elapsed > 2 * INTERVAL || elapsed <= 0) return viewChanged;
       const input = this.interventions[0];
       if (input && (input !== 'depart' || moving)) {
         this.interventions.shift();
@@ -434,14 +441,11 @@ export class Expedition {
           else this.runtime.campReceipt = null;
         }
         this.runtime.pending = null;
-        this.sampleRest(now, moving);
+        if (!this.state.run || this.state.run.complete) this.sampleRest(now, null);
         this.publishRuntime();
         return true;
       }
-      if (!this.state.run || this.state.run.complete) return this.runtimeVersion !== versionBeforeClaim;
-      const wasResting = this.resting;
-      this.sampleRest(now, moving);
-      if (!moving) return this.resting !== wasResting || this.runtimeVersion !== versionBeforeClaim;
+      if (!this.state.run || this.state.run.complete || !moving) return viewChanged;
       const { state, events } = this.rules.advance(this.state, 'beat');
       this.state = state;
       let stepRecord, level;

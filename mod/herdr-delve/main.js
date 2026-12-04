@@ -24,6 +24,10 @@ import { card, commandControl, commandLink, focusButton, heading, numberText, se
 import { props as modProps } from 'herdr';
 
 
+function restDeadline(cx) {
+  return (ms, change) => cx.timer.after(ms, timer => { if (change()) timer.notify(); });
+}
+
 function dispatchCommand(command) {
   return exec('herdr-app', ['do', `herdr-delve.${command}`]);
 }
@@ -332,7 +336,7 @@ export default class Delve extends View {
     if (checking()) return;
     cx.spawn(async task => {
       await this.game.open((ms, tick) => task.timer.every(ms, async timer => {
-        const changed = await tick();
+        const changed = await tick(restDeadline(timer));
         if (changed && !this.game.closed) timer.notify();
       }));
       if (!this.game.closed) task.notify();
@@ -373,9 +377,7 @@ export default class Delve extends View {
   }
 
   render(cx) {
-    this.game.observeRest((ms, change) => cx.timer.after(ms, timer => {
-      if (change()) timer.notify();
-    }));
+    this.game.observeRest(restDeadline(cx));
     if (this.part === 'status') { appWindow(); return statusLine(this, theme()); }
     const g = this.game;
     const error = statusErrorText(g);

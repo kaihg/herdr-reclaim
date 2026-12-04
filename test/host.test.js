@@ -367,6 +367,64 @@ test('#124 接縫 B：最後一份工作停止滿五秒，兩份畫面各自重�
   expect(page.state.run).toBe(position);
 });
 
+test('#124 接縫 B：兩份畫面錯開取得同一停工回報時，以最後一份工作的回報時間重繪，復工後重新計時', async () => {
+  const s = sandbox();
+  async function view(narrative) {
+    const v = { agents: [root], paints: 0 };
+    const host = new Expedition({ ...s.api, agents: () => v.agents });
+    let wake;
+    const after = (ms, change) => {
+      wake = { at: s.world.time + ms, change };
+      return { cancel: () => { wake = null; } };
+    };
+    v.render = () => { host.observeRest(after); v.text = narrative(host); };
+    await host.open((ms, tick) => { v.beat = async () => { if (await tick(after)) v.render(); }; });
+    v.flush = () => {
+      if (wake && wake.at <= s.world.time) {
+        const { change } = wake; wake = null;
+        if (change()) { v.paints++; v.render(); }
+      }
+    };
+    v.host = host;
+    return v;
+  }
+  const owner = await view(statusNarrative), follower = await view(gameScene);
+  owner.host.depart(); s.world.time += 2000; await owner.beat(); await follower.beat();
+  const displays = [owner, follower];
+  for (let cycle = 1; cycle <= 2; cycle++) {
+    for (const v of displays) { v.agents = [root, { ...root, address: 't2' }]; v.render(); }
+    expect(displays.every(v => !v.text.includes('歇息'))).toBe(true);
+    const stop = s.world.time + 1000;
+    const idle = [{ ...root, status: 'done', since: stop - 500 }, { address: 't2', status: 'idle', since: stop }];
+    // Owner 先在拍上收到回報；follower 稍後才有 render，或只有自己的拍。
+    s.world.time = stop + 2200; owner.agents = idle; await owner.beat();
+    s.world.time = stop + 3030; follower.agents = idle;
+    if (cycle === 1) follower.render(); else await follower.beat();
+    s.world.time = stop + 4999; displays.forEach(v => v.flush());
+    expect(displays.map(v => v.paints)).toEqual([cycle - 1, cycle - 1]);
+    s.world.time++; displays.forEach(v => v.flush());
+    expect(displays.map(v => v.paints)).toEqual([cycle, cycle]);
+    expect(owner.text).toContain('歇息');
+    expect(follower.text).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+  }
+});
+
+test('#124 接縫 B：工作終端消失時，不借用其他終端舊的停止時間提前歇息', async () => {
+  const s = sandbox();
+  s.world.time = 100000;
+  const h = await s.open();
+  await h.depart();
+  s.world.agents = [root, { address: 't2', status: 'working' }];
+  await s.tick();
+  s.world.agents = [{ ...root, status: 'idle', since: s.world.time - 10000 }];
+  await s.tick();
+  expect(gameScene(h)).not.toContain('歇息');
+  s.world.time += 4999; h.observeRest();
+  expect(gameScene(h)).not.toContain('歇息');
+  s.world.time++; h.observeRest();
+  expect(gameScene(h)).toContain('歇息');
+});
+
 const child = (address, parent, status = 'working', state = 'live') => ({ address, parent, status, state });
 for (const [name, status, descendants, panes, count] of [
   ['blocked', 'blocked', [], [], 0], ['done', 'done', [], [], 0], ['idle', 'idle', [], [], 0], ['error', 'error', [], [], 0], ['無狀態', null, [], [], 0],
