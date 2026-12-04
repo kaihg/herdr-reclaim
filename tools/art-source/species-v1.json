@@ -1,0 +1,21 @@
+{
+  "style": "An original gothic field-guide sprite sheet, not a reference to any existing game or franchise. EXACTLY three columns by two rows of equal square cells, no visible grid. ONE fully isolated small creature centered in each cell with large clear margins on every side. Entire canvas and all gutters perfectly flat pure #ff00ff; no shadows on ground, no props outside the silhouette, no base, text, lettering, logos, borders or swatches. Creatures are ordinary dungeon inhabitants, not bosses: compact whole bodies, unadorned, no crowns, special effects, elaborate poses or trophy portrait frames. Design each silhouette to read at 28 physical pixels. Render like enlarged low resolution pixel art: a handful of broad opaque stepped clusters, no gradients or thin detailing, a one-pixel near-black outer contour with large contrasting lit planes on the upper left, three-quarter views unless specified. Use ink charcoal, slate blue-grey, bone, tawny copper, muted red, moss and sage, absolutely NO magenta in the creatures themselves. In reading order:",
+  "sheets": [
+    [
+      ["z1s01", "A knee-high russet scavenger, upright and wiry, long notched ears jut sideways, saffron copper buckles dangle from a loose belt. Bare hands, no weapon."],
+      ["z1s02", "A hunched lime-dusted undead carpenter in a dull moss smock, seen from the side; two forearms held horizontally out in front, chalk-white cuffs, palms marked by board grain."],
+      ["z1s03", "An upside-down sleeping bat, hanging head below its feet, wings wrapped close like a little slate-violet cloth pouch, two translucent red ears lit at the lower end. No branch."],
+      ["z1s04", "A limping ivory skeleton without armor, slightly tilted ribcage, noticeably shorter left leg and a rust-cloth bandage at its ankle; distinctly exposed bones and open eye sockets, no crown."],
+      ["z1s05", "A bent, tiny hooded moss-cloaked healer leaning on a hooked, forked wooden cane bearing two sealed ochre vials. Concealed features, narrow triangular silhouette."],
+      ["z1s06", "A compact woolly goat person, one chalk-dusted horn curling on either side of a blunt muzzle, forelimbs tucked with short brown fur and bare calluses, a stocky guard, no armor or weapon."]
+    ],
+    [
+      ["z1s07", "A squat moss and sage acid newt in side profile, pale belly almost touching the ground, two rows of pale bubble-shaped beads on its hanging lower jaw, short thick tail, no spray."],
+      ["z1s08", "A small living kiln-stone with two short legs, high hunched shoulders of stacked black-rind plates, a thin copper-orange glowing crack between them rather than flames. Blunt dome head, no horns."],
+      ["z1s09", "A slim blue-grey water-stain apparition tapering to a hooked bottom droplet; the face featureless, two clasped ivory hands the lone bright shape, liquid wavering contour, no floor puddle."],
+      ["z1s10", "A hollow suit of plain dark iron standing at ease; tilted open visor showing a truly empty dark center, a pale worn stripe on the left shoulder only, short straight surcoat and stub boots, no weapon, no plume."],
+      ["z1s11", "A rust-and-sage serpent with an S-bent neck and a low coil; two pale eye-shaped scales together high on its nape, tiny real eyes beneath the jaws. No arms, wings or hood."],
+      ["z1s12", "A broad, low, slate-scaled winged cavern beast in a quiet crouch, blunt animal head and folded fan-shaped wings wider than its back, one diagonal missing chest scale with ember-red skin beneath. No spikes, horns, crown, flames or humanoid demon anatomy."]
+    ]
+  ]
+}

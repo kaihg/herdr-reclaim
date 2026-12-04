@@ -91,7 +91,8 @@ test('出貨包的場景與肖像在實檔和清單模式下皆可解析，切�
   try {
     await symlink(join(import.meta.dir, '../mod'), join(home, 'mods'));
     const roles = ['scene-camp', 'scene-z1a1', 'scene-z1a2', 'scene-z1a3', 'scene-z1a4',
-      'portrait-hero', 'portrait-z1g1', 'portrait-z1g2', 'portrait-z1g3', 'portrait-z1g4'];
+      'portrait-hero', 'portrait-z1g1', 'portrait-z1g2', 'portrait-z1g3', 'portrait-z1g4',
+      ...Array.from({ length: 12 }, (_, i) => `portrait-z1s${String(i + 1).padStart(2, '0')}`)];
     for (const list of [readdir, denied]) {
       const { art } = await readContent({ appHome: () => home, readTextFile: p => readFile(p, 'utf8'), readdir: list });
       for (const role of roles) {

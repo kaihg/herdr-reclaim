@@ -15,10 +15,11 @@ test('區域完成度只計捕捉與守門者勝利，舊版已捕捉個體仍�
   expect(rows.filter(r => r.seen)).toHaveLength(4);
 });
 
-test('主題小圖只給守門者；缺圖用第一個可見字，缺主題名稱沿用代號', () => {
+test('物種與守門者都可用主題小圖；缺單張用名稱首字，缺主題名稱沿用代號', () => {
   const illustrated = { ...content, art: role => `pack/${role}.png` };
   expect(collectionEntry(illustrated, {}, 'z1g1', palette).portrait).toBe('pack/portrait-z1g1.png');
-  expect(collectionEntry(illustrated, {}, 'z1s01', palette)).toMatchObject({ portrait: null, initial: '銀' });
+  expect(collectionEntry(illustrated, {}, 'z1s01', palette)).toMatchObject({ portrait: 'pack/portrait-z1s01.png', initial: '銀' });
+  expect(collectionEntry(content, {}, 'z1s01', palette)).toMatchObject({ portrait: null, initial: '銀' });
   expect(collectionEntry(content, {}, 'z1g1', palette)).toMatchObject({ portrait: null, initial: '𠮷' });
   expect(collectionEntry(content, {}, 'z1g2', palette)).toMatchObject({ name: 'z1g2', initial: 'z' });
 });

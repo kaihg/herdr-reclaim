@@ -26,7 +26,8 @@ export function encounterCard(unit, trait, lock, content, t, { narrow, shortScen
     .px(compact ? 2 : 6).py(compact ? 0 : 3).gap(compact ? 2 : 5).text_size(13).text_color(color);
   if (unit.gatekeeper) tile.border_color(t.ansi1);
   const name = content.text(unit.sp);
-  appendPortrait(tile, content.art(`portrait-${unit.sp}`, t), name, artRepaint, cx, t);
+  // In short fights, reserve portrait height for the gatekeeper so the action stays on screen.
+  if (!compact || unit.gatekeeper) appendPortrait(tile, content.art(`portrait-${unit.sp}`, t), name, artRepaint, cx, t);
 
   const heading = h_flex().flex_wrap().items_center().gap(4)
     .child(div().font_semibold().child(name));
