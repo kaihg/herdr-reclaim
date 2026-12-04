@@ -1,5 +1,5 @@
 import { View, div } from 'gpui-kit';
-import { Button, h_flex, v_flex, ScrollHandle } from 'gpui-base';
+import { h_flex, v_flex, ScrollHandle } from 'gpui-base';
 import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
 import { readdir } from 'fs/promises';
@@ -14,7 +14,8 @@ import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from '
 import { currentAlly, healthText, hpRatio, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { journalCommand } from './journal-reading.js';
-import { importantLine, journalLink, renderJournal } from './journal-view.js';
+import { importantLine, renderJournal } from './journal-view.js';
+import { card, commandControl, commandLink, focusButton, heading, numberText, sectionLabel, sheet } from './ui-kit.js';
 import { props as modProps } from 'herdr';
 
 
@@ -41,18 +42,11 @@ function encounterRow(unit, name, t) {
   const track = h_flex().flex_none().w(width).h(6).bg(t.border)
     .child(div().w(width * hpRatio(unit)).h_full().bg(unit.side === 'ally' ? t.ansi2 : t.ansi1));
   return h_flex().items_center().gap(4).text_size(13).text_color(down ? t.muted : t.foreground)
-    .child(div().child(name)).child(track).child(div().child(`${hpText(unit)}${down ? '　倒下' : ''}`));
+    .child(div().child(name)).child(track).child(numberText(`${hpText(unit)}${down ? '　倒下' : ''}`));
 }
 
 const traitTiers = ['尋常', '出眾', '卓越'];
 
-function sceneButton(id, label, activate, t, { primary = false, disabled = false } = {}) {
-  return Button.new(id).tab_index(0).disabled(disabled).accessibility_label(label)
-    .self_start().px(8).py(4).rounded(4).border_1().border_color(t.border)
-    .bg(primary && !disabled ? t.solid : t.background)
-    .text_color(disabled ? t.muted : primary ? t.solid_foreground : t.foreground)
-    .focus(el => el.border_color(t.accent)).cursor_pointer().on_click(activate).child(label);
-}
 const modifierCosts = {
   noScroll: '下一局不能用回城卷',
   halfSupply: '下一局回營補給後，夥伴只恢復一半血量',
@@ -61,11 +55,9 @@ const modifierCosts = {
   soloCarry: '下一局出發時只能帶出一隻',
 };
 
-function campPage(game, narrow, view) {
-  const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
+function campPage(page, game, narrow, view, t, hasError) {
   const text = game.content.text;
   const state = game.state, run = state.run;
-  const page = v_flex().size_full().overflow_y_scroll().track_scroll(view.campScroll).bg(t.background).text_color(t.foreground).p(12).gap(10);
   const modifiers = state.modifiers || [];
   const carryLimit = Math.min(modifiers.includes('soloCarry') ? 1 : game.content.table.capture.maxCarry,
     1 + Math.max(0, state.talents?.team ?? state.talents?.carry ?? 0));
@@ -77,43 +69,41 @@ function campPage(game, narrow, view) {
   const firstCell = ladderCells(game.content.table, game.content.areas)[0];
   const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(firstCell);
   const menu = [
-    ['next', '改選下一局', '›'],
+    ['next', '改選下一局', ''],
     ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · 結算 ×${multiplier}` : '尚未開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
-    ['talents', '天賦樹', !game.readOnly && !game.pendingIntervention && hasBuyableTalent(state, game.content) ? '有可購買的天賦 ›' : '›'],
+    ['talents', '天賦樹', !game.readOnly && !game.pendingIntervention && hasBuyableTalent(state, game.content) ? '有可購買的天賦' : ''],
     ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
   ];
-  const link = (cmd, label, selected = false) => journalLink(cmd, label, dispatchCommand, t, selected);
+  const link = (cmd, label, selected = false) => commandLink(cmd, label, dispatchCommand, t, selected);
   const section = view.campSection;
   const inside = narrow && section;
-  const heading = inside ? `營地 › ${menu.find(row => row[0] === section)[1]}` : '營地';
+  const sectionName = section && menu.find(row => row[0] === section)[1];
   const navigation = h_flex().gap(6)
-    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '‹ 返回目錄' : '‹ 回到冒險'));
-  const hasNotice = game.readOnly || game.pendingIntervention === 'depart' || !!run;
-  // Direct children: heading, optional notice, selected section, then the footer.
-  view.campFooterIndex = section === 'carry' || section === 'storage' || section === 'talents' ? 2 + Number(hasNotice) : null;
-  if (view.campFooterIndex !== null) navigation.child(link('campEnd', '到頁尾 ›'));
-  page.child(v_flex().gap(2).child(div().text_size(20).child(heading)).child(navigation));
-  if (game.readOnly || game.pendingIntervention === 'depart') page.child(div().text_color(t.muted).child(gameScene(game)));
-  else if (run) page.child(div().child('這一局照常前進；以下只影響下一局'));
+    .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '返回目錄' : '回到冒險'));
+  // Direct children of the scroll handle: optional error, header, section, footer.
+  view.campFooterIndex = ['carry', 'storage', 'talents'].includes(section) ? 2 + Number(hasError) : null;
+  if (view.campFooterIndex !== null) navigation.child(link('campEnd', '到頁尾'));
+  const header = card(t, narrow).child(sectionLabel('冒險手記', t))
+    .child(heading(inside ? `營地 › ${sectionName}` : '營地')).child(navigation);
+  if (game.readOnly || game.pendingIntervention === 'depart') header.child(div().text_color(t.muted).child(gameScene(game)));
+  else if (run) header.child(div().child('這一局照常前進；以下只影響下一局'));
+  page.child(header);
   const now = Date.now(), receipt = game.runtime.campReceipt;
-  const control = (command, label, reason = '') => {
-    const el = div().self_start().px(6).py(3).text_color(reason || game.readOnly || game.pendingIntervention ? t.muted : t.foreground).child(label);
-    if (game.readOnly || game.pendingIntervention) return el;
-    return el.cursor_pointer().on_click((_e, click) => click.spawn(async task => { await dispatchCommand(command); task.notify(); }));
-  };
+  const control = (command, label, reason = '') => commandControl(div(), command, label, dispatchCommand, t,
+    { muted: !!reason, disabled: !!(game.readOnly || game.pendingIntervention) });
   const response = (parent, key, success, reason = '') => {
     const message = feedbackAt(game, key, now, success, reason);
     if (message || reason) parent.child(div().text_color(message ? t.accent : t.muted).child(message || reason));
   };
   const selectedContent = () => {
     // All section navigation goes through campPageCommand.
+    const out = card(t, narrow).child(sectionLabel(sectionName, t));
     if (section === 'carry' || section === 'storage') {
-      const out = v_flex().min_w(0).gap(8);
       const carry = new Set(state.carry), storage = section === 'storage';
       const names = state.storage.filter(ind => carry.has(ind.id)).map(ind => text(ind.sp));
-      out.child(div().text_size(16).child(`已選帶出 ${carry.size} 隻：${names.join('、')}`));
-      out.child(div().text_color(t.muted).child(storage ? `倉庫空間 ${state.storage.length}／${storageCapacity}` : `帶出上限 ${carryLimit} 隻`));
+      out.child(heading(`已選帶出 ${carry.size} 隻：${names.join('、')}`));
+      out.child(numberText(storage ? `倉庫空間 ${state.storage.length}／${storageCapacity}` : `帶出上限 ${carryLimit} 隻`).text_color(t.muted));
       if (storage) {
         const batch = v_flex().gap(3);
         const count = game.rules.releaseBatchCount(state);
@@ -132,7 +122,7 @@ function campPage(game, narrow, view) {
         if (released && receipt.index === index) releasedLine();
         const picked = carry.has(individual.id);
         const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? '・異色' : ''}${individual.keep ? '・留著' : ''}${picked ? '・已選帶出' : ''}`;
-        const row = v_flex().min_w(0).gap(3).p(6).bg(t.surface).child(div().child(title));
+        const row = card(t, narrow).child(div().child(title));
         const details = individualDetails(game, individual, view);
         const actions = div().flex().flex_wrap().items_center().gap(8)
           .child(link(`toggleIndividual:${individual.id}`, details ? '收合詳情' : '查看詳情 ›'));
@@ -170,22 +160,19 @@ function campPage(game, narrow, view) {
       return out;
     }
     if (section === 'talents') {
-      const out = v_flex().min_w(0).gap(8);
       const { table } = game.content;
-      out.child(div().text_size(16).child('各分支的下一個節點'));
+      out.child(heading('各分支的下一個節點'));
       for (const branch in branchNames) {
         const nodes = table.talents[branch], rank = state.talents?.[branch] || 0;
         const next = nodes[rank], cmd = `buyTalent:${branch}`;
-        const row = v_flex().min_w(0).gap(3).p(7).rounded(4).bg(t.surface);
+        const row = card(t, narrow);
         if (next) {
           const reason = talentCostReason(state, next, text);
           for (const line of talentNodeLines(narrow, `${branchNames[branch]}：${talentEffect(next)}`, talentPrice(next, text))) {
             row.child(div().child(line));
           }
           if (reason) row.child(control(cmd, '購買（尚不足）', reason));
-          else row.child(sceneButton(cmd, '購買', (_e, click) => click.spawn(async task => {
-            await dispatchCommand(cmd); task.notify();
-          }), t, { primary: true, disabled: !!(game.readOnly || game.pendingIntervention) }));
+          else row.child(focusButton(cmd, '購買', dispatchCommand, t, 'primary', !!(game.readOnly || game.pendingIntervention)));
           response(row, `${cmd}:${rank}`, '', reason);
         } else row.child(div().child(`${branchNames[branch]}：已完成`));
         // The purchase advances rank; its receipt still belongs to the node just learned.
@@ -221,8 +208,7 @@ function campPage(game, narrow, view) {
       return out;
     }
     if (section === 'mods') {
-      const out = v_flex().min_w(0).gap(8)
-        .child(div().text_size(16).child(`下一局修飾：已選 ${modifiers.length}／${maxSelected}；結算 ×${multiplier}`));
+      out.child(numberText(`下一局修飾：已選 ${modifiers.length}／${maxSelected}；結算 ×${multiplier}`));
       if (run) {
         const cmd = run.pendingRetreat ? 'cancelRetreat' : 'reserveRetreat';
         out.child(control(cmd, run.pendingRetreat ? '已預約：到下一位守門者前撤退・取消預約' : '預約到下一位守門者前撤退'));
@@ -236,14 +222,14 @@ function campPage(game, narrow, view) {
       }
       for (const [code, entry] of Object.entries(entries)) {
         const label = modifierLabels[code] ?? code;
-        const row = v_flex().min_w(0).gap(4).p(7).rounded(4).bg(t.surface);
+        const row = card(t, narrow);
         const picked = modifiers.includes(code);
         const next = picked ? modifiers.filter(m => m !== code) : [...modifiers, code];
         const conflict = picked ? '' : modifierConflict(modifiers, next, entries);
         const full = next.length > maxSelected ? `已選滿 ${maxSelected} 項。請先移除一項。` : '';
         const reason = conflict && full ? `已選滿 ${maxSelected} 項。${conflict}` : conflict || full;
         row.child(div().child(`${picked ? '✓ ' : ''}${label}｜${modifierCosts[code] ?? code}`));
-        row.child(div().text_color(t.muted).child(`結算 ×${entry.multiplier}`));
+        row.child(numberText(`結算 ×${entry.multiplier}`).text_color(t.muted));
         row.child(control(`setMods:${next.join(',')}`, picked ? '移除' : '選擇', reason));
         response(row, `setMods:${code}`, picked ? `已選擇${label}` : `已移除${label}`, reason);
         out.child(row);
@@ -254,8 +240,7 @@ function campPage(game, narrow, view) {
     const layer = view.campLayer ?? state.cell.split(':')[1];
     const model = campView(state, game.content.table, game.content.areas, layer);
     const layerTitle = code => /^affix\d+$/.test(code) ? `詞綴層 ${code.slice(5)}` : text(code);
-    const out = v_flex().gap(6);
-    out.child(div().text_size(16).child(`已選：${cellTitle(game, state.cell)}`));
+    out.child(heading(`已選：${cellTitle(game, state.cell)}`));
     out.child(div().child(`正在查看：${layerTitle(layer)}`));
     if (run) out.child(div().text_color(t.muted).child(`目前：${cellTitle(game, run.cell)}`));
     out.child(div().text_color(t.muted).child(`前線：${cellTitle(game, model.frontier)}`));
@@ -273,7 +258,7 @@ function campPage(game, narrow, view) {
       const clearedCell = entry.cleared;
       const previous = entry.required;
       const status = clearedCell ? '已通關（可重刷）' : unlocked ? '已解鎖' : '未解鎖';
-      const row = v_flex().gap(3).p(7).rounded(4).bg(t.surface);
+      const row = card(t, narrow);
       row.child(div().child(`${cellTitle(game, cell)}　${status}`));
       const reason = entry.inRun ? '這一局的格子不能更改；改選其他已解鎖格子只影響下一局' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
       row.child(control(`setCell:${cell}`, entry.nextRun ? '已選為下一局' : '選為下一局', reason));
@@ -282,29 +267,31 @@ function campPage(game, narrow, view) {
     }
     return out;
   };
-  const directory = v_flex().self_start().gap(4);
-  for (const [key, title, summary] of menu) directory.child(link(`selectCamp:${key}`, `${title} ${summary}`, section === key));
+  const directory = () => {
+    const menuCard = card(t, narrow).child(sectionLabel('目錄', t));
+    for (const [key, title, summary] of menu) menuCard.child(link(`selectCamp:${key}`, summary ? `${title} ${summary}` : title, section === key));
+    return menuCard;
+  };
   const preparation = () => {
     const prep = campPreparation(game);
-    const panel = v_flex().gap(5).p(8).rounded(4).bg(t.surface)
-      .child(div().text_size(16).child('準備下一局'))
+    const panel = card(t, narrow).child(sectionLabel('準備下一局', t))
       .child(div().child(`下一局：${prep.destination}`))
       .child(div().child(`帶出：${prep.party}`));
-    if (prep.canDepart) panel.child(link('depart', '出發'));
+    if (prep.canDepart) panel.child(commandControl(div().id('depart'), 'depart', '出發', dispatchCommand, t, { kind: 'primary' }));
     return panel;
   };
   if (narrow) {
     if (section) page.child(selectedContent());
-    else page.child(preparation()).child(directory);
+    else page.child(preparation()).child(directory());
   } else {
-    const right = v_flex().flex_1().min_w(0).gap(10);
+    const right = v_flex().flex_1().min_w(0).gap(8).pl(10).border_l(1).border_color(t.border);
     const sectionFirst = section === 'carry' || section === 'storage' || section === 'mods';
     if (!sectionFirst) right.child(preparation());
     if (section) right.child(selectedContent());
     if (sectionFirst) right.child(preparation());
-    page.child(h_flex().items_start().gap(12).child(directory).child(right));
+    page.child(h_flex().flex_none().items_start().gap(10).child(directory()).child(right));
   }
-  if (view.campFooterIndex !== null) page.child(link('campTop', '‹ 回到頁首'));
+  if (view.campFooterIndex !== null) page.child(link('campTop', '回到頁首'));
   return page;
 }
 
@@ -378,7 +365,7 @@ export default class Delve extends View {
     const error = statusErrorText(g);
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
     appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.
-    const page = v_flex().id('delve').size_full().bg(t.background).text_color(t.foreground).p(16).gap(10)
+    const root = v_flex().id('delve').size_full().items_center().bg(t.canvas)
       .on_size_change((size, sizeCx) => {
         const narrow = size.width < 560;
         const short = narrow && size.height < 360;
@@ -388,17 +375,18 @@ export default class Delve extends View {
           sizeCx.notify();
         }
       });
-    if (!this.campPage || error) {
-      const scroll = this.journal?.section === 'records' ? this.recordsScroll : this.journal ? this.journalScroll : this.sceneScroll;
-      page.overflow_y_scroll().track_scroll(scroll);
-    }
+    const narrow = this.narrow;
+    const scroll = this.journal?.section === 'records' ? this.recordsScroll : this.journal ? this.journalScroll
+      : this.campPage ? this.campScroll : this.sceneScroll;
+    const page = sheet(t, narrow).overflow_y_scroll().track_scroll(scroll);
     if (error) {
-      page.child(div().child(blockedNarrative(g)))
-        .child(journalLink('toggleErrorDetails', this.errorDetails ? '收合技術細節' : '查看技術細節 ›', dispatchCommand, t));
-      if (this.errorDetails) page.child(div().child(error));
-      if (g.error || g.writeError) return page;
+      const notice = card(t, narrow).child(div().child(blockedNarrative(g)))
+        .child(commandLink('toggleErrorDetails', this.errorDetails ? '收合技術細節' : '查看技術細節', dispatchCommand, t));
+      if (this.errorDetails) notice.child(div().child(error));
+      page.child(notice);
+      if (g.error || g.writeError) return root.child(page);
     }
-    if (!g.state || !g.content) return page.child(div().child('正在翻開冒險紀錄…'));
+    if (!g.state || !g.content) return root.child(page.child(div().child('正在翻開冒險紀錄…')));
     const rejection = g.rejection;
     if (rejection && this.rejectionTimer !== rejection) {
       this.rejectionTimer = rejection;
@@ -411,11 +399,9 @@ export default class Delve extends View {
     }
     const run = g.state?.run;
     const campActions = campControls(g.state);
-    if (this.campPage || this.journal) page.child(div().text_size(12).text_color(t.muted).child('冒險手記'));
     const text = g.content.text;
-    const narrow = this.narrow;
     if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
-    if (this.journal) return renderJournal(page, g, this, t, dispatchCommand, cellTitle);
+    if (this.journal) return root.child(renderJournal(page, g, this, t, dispatchCommand, cellTitle));
     if (this.campPage) {
       if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
         const deadline = this.releaseBatchUntil;
@@ -427,51 +413,60 @@ export default class Delve extends View {
           timer.notify();
         });
       }
-      return page.child(campPage(g, narrow, this));
+      return root.child(campPage(page, g, narrow, this, t, !!error));
     }
     const { table } = g.content;
     const row = () => div().flex().flex_wrap().items_center().gap(6);
     const note = value => div().text_size(13).text_color(t.muted).child(value);
-    const commandButton = (cmd, label, primary = false, disabled = false) => sceneButton(cmd, label,
-      (_e, click) => click.spawn(async task => { await dispatchCommand(cmd); task.notify(); }), t, { primary, disabled });
-    const button = (cmd, label, primary = false) => commandButton(cmd, label, primary, cmd !== 'openCamp' && (g.readOnly || !!g.pendingIntervention));
+    const button = (cmd, label, primary = false) => focusButton(cmd, label, dispatchCommand, t,
+      primary ? 'primary' : 'secondary', cmd !== 'openCamp' && (g.readOnly || !!g.pendingIntervention));
     const activeCell = run?.cell || g.state.cell;
     const moment = sceneMoments(g);
     const fight = run?.cur?.kind === 'fight' ? run.cur : null;
     const compactFight = fight && this.shortScene;
-    if (narrow && fight) page.p(compactFight ? 6 : 8).gap(compactFight ? 2 : 4);
-    page.child(div().text_size(22).child((!g.readOnly && moment.title) || gameScene(g)));
-    if (moment.live && !fight) page.child(div().text_color(t.accent).child(moment.live));
-    if (run) page.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
+    if (compactFight) page.p(2).gap(2);
+    const panel = () => {
+      const el = card(t, narrow);
+      return compactFight ? el.px(4).py(1).gap(1) : el;
+    };
+    const scene = panel();
+    const title = heading((!g.readOnly && moment.title) || gameScene(g));
+    const label = sectionLabel('場景', t);
+    if (compactFight) scene.child(row().child(label).child(title));
+    else scene.child(label).child(title);
+    if (moment.live && !fight) scene.child(div().text_color(t.accent).child(moment.live));
+    if (run) scene.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
-      page.child(note(cellTitle(g, activeCell)));
-      if (!g.readOnly && !g.state.summaries?.length && !g.pendingIntervention) page.child(note('herdr 裡有代理程式正在工作時，隊伍才會行進。'));
+      scene.child(note(cellTitle(g, activeCell)));
+      if (!g.readOnly && !g.state.summaries?.length && !g.pendingIntervention) scene.child(note('herdr 裡有代理程式正在工作時，隊伍才會行進。'));
     }
     const hints = routeHintSummary(g.state);
-    if (hints) page.child(note(hints));
-    const controls = row();
-    if (run) controls.child(div().child(`回城卷剩 ${run.scrolls} 張`));
+    if (hints) scene.child(note(hints));
+    page.child(scene);
+    const controls = row().child(sectionLabel('操作', t));
+    if (run) controls.child(numberText(`回城卷剩 ${run.scrolls} 張`));
     if (campActions.departure) controls.child(button('depart', '出發', true));
     if (campActions.campPage) controls.child(button('openCamp', '開啟營地頁'));
     if (run) controls.child(button('retreat', '撤退'));
-    page.child(controls);
+    const actions = panel().child(controls);
     const booking = run && (run.pendingRetreat
       ? row().child(note('已預約：到下一位守門者前撤退')).child(button('cancelRetreat', '取消'))
       : button('reserveRetreat', '預約到下一位守門者前撤退'));
     // In a short encounter pane, keep immediate retreat above the units and defer the reservation.
-    if (booking && !compactFight) page.child(booking);
+    if (booking && !compactFight) actions.child(booking);
     if (g.pendingIntervention && !['hintSeen', 'depart'].includes(g.pendingIntervention)) {
-      page.child(note(pendingInterventionText(g.pendingIntervention)));
+      actions.child(note(pendingInterventionText(g.pendingIntervention)));
     }
+    page.child(actions);
 
-    const body = narrow ? v_flex().gap(10) : h_flex().items_start().gap(16);
-    const section = () => narrow ? v_flex().gap(5) : v_flex().flex_1().min_w(0).gap(5);
+    const body = (narrow ? v_flex() : h_flex().items_start()).flex_none().gap(narrow ? 4 : 8);
+    const section = () => narrow ? panel() : panel().flex_1();
     const records = section();
     if (run) {
       const party = section();
       if (compactFight) party.line_height('17px').gap(2);
       const group = () => v_flex().gap(compactFight ? 0 : 2);
-      const allies = group().child(div().child(`夥伴　·　隊伍 ${run.level} 級`));
+      const allies = group().child(sectionLabel(`夥伴　·　隊伍 ${run.level} 級`, t));
       run.team.forEach((member, index) => {
         const name = text(member.sp) + (member.trait ? `・${text(member.trait)}` : '');
         const unit = currentAlly(run, index);
@@ -488,23 +483,23 @@ export default class Delve extends View {
         }
         const foes = group();
         const gate = fight.units.find(unit => unit.side === 'enemy' && unit.gatekeeper);
-        if (gate) foes.child(div().child('守門者')).child(encounterRow(gate, text(gate.sp), t));
+        if (gate) foes.child(sectionLabel('守門者', t)).child(encounterRow(gate, text(gate.sp), t));
         let first = true;
         for (const unit of fight.units) {
           if (unit.side !== 'enemy' || unit.gatekeeper) continue;
-          if (first) foes.child(div().child('遭遇'));
+          if (first) foes.child(sectionLabel('遭遇', t));
           first = false;
           foes.child(encounterRow(unit, text(unit.sp), t));
         }
         party.child(groups.child(allies).child(foes));
       } else party.child(allies);
-      if (moment.action) party.child(div().bg(t.chrome).px(6).py(1).text_size(14).font_semibold().child(`› ${moment.action}`));
+      if (moment.action) party.child(div().px(4).text_size(14).font_semibold().child(`› ${moment.action}`));
       if (moment.live && fight) party.child(div().text_color(t.accent).child(moment.live));
       if (compactFight) party.child(booking);
       party.child(note('鎖定後不會被自動換下'));
       body.child(party);
     }
-    records.child(note('最近紀錄'));
+    records.child(sectionLabel('最近紀錄', t));
     if (!g.records.length) records.child(note(run ? '還沒走完第一步。' : '還沒出發。'));
     if (moment.pinned) records.child(importantLine(recordText(g, moment.pinned), t));
     let slots = moment.pinned ? 3 : 4, start = g.records.length;
@@ -515,22 +510,23 @@ export default class Delve extends View {
       // The full recovery record retains the diagnostic file path.
       records.child(div().child(event.kind === 'recovery' ? event.message.split('：', 1)[0] : recordText(g, event)));
     }
-    records.child(row().child(journalLink('openJournal', '旅誌 ›', dispatchCommand, t))
-      .child(journalLink('openRecords', '全部紀錄 ›', dispatchCommand, t)));
+    records.child(row().child(commandLink('openJournal', '旅誌', dispatchCommand, t))
+      .child(commandLink('openRecords', '全部紀錄', dispatchCommand, t)));
     page.child(body.child(records));
-    page.child(sceneDetailsButton(this, commandButton));
-    if (!this.sceneDetails) return page;
+    const details = panel().child(sceneDetailsButton(this,
+      (cmd, label) => focusButton(cmd, label, dispatchCommand, t, 'link')));
+    if (!this.sceneDetails) return root.child(page.child(details));
 
     const cells = ladderCells(table, g.content.areas);
     const index = cells.indexOf(activeCell);
-    page.child(note('難度階梯')).child(div().child(cells.slice(Math.max(0, index - 2), index + 2)
+    details.child(sectionLabel('難度階梯', t)).child(div().child(cells.slice(Math.max(0, index - 2), index + 2)
       .map(cell => `${cell === activeCell ? '目前：' : ''}${cellTitle(g, cell)}`).join('　')));
     if (run) {
-      page.child(note(`區域路線：${run.areas.map(code => `${code === run.area ? '目前：' : ''}${text(code)}`).join(' › ')}`))
-        .child(div().child(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
+      details.child(note(`區域路線：${run.areas.map(code => `${code === run.area ? '目前：' : ''}${text(code)}`).join(' › ')}`))
+        .child(numberText(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
       const detail = (unit, name) => {
         const affixes = unit.affixes?.length ? `　詞綴：${unit.affixes.map(text).join('、')}` : '';
-        page.child(note(`${name}　${hpText(unit)}${affixes}`));
+        details.child(note(`${name}　${hpText(unit)}${affixes}`));
       };
       run.team.forEach((member, i) => detail(currentAlly(run, i), `${text(member.sp)}${member.trait ? `・${text(member.trait)}` : ''}`));
       for (const unit of run.cur?.units || []) {
@@ -538,12 +534,12 @@ export default class Delve extends View {
         const showTier = !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2);
         detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${showTier ? `　${traitTiers[(unit.traitTier || 1) - 1]}特質${unit.shiny ? ' ✨ 異色' : ''}` : ''}`);
       }
-      page.child(div().child(`這一局找到的貨幣　${amountText(run.gains)}`))
+      details.child(numberText(`這一局找到的貨幣　${amountText(run.gains)}`))
         .child(note(`本局素材（尚未結算）　${Object.entries(run.materials || {}).filter(([, n]) => n).map(([code, n]) => `${text(code)} ${amountText(n)}`).join('　') || '尚無'}`))
         .child(note(`本局修飾　${run.modifiers?.length
           ? `${run.modifiers.map(code => modifierLabels[code]).join('、')}　結算 ×${modifierMultiplier(run.modifiers, table).text}`
           : '無　結算 ×1'}`));
     }
-    return page;
+    return root.child(page.child(details));
   }
 }
