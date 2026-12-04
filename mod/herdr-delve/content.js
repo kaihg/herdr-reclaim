@@ -359,7 +359,9 @@ export function loadContent(table, theme, art = noArt) {
   }
   if (s.maxFactor < s.minFactor) invalid('table.search.maxFactor', '不可小於 minFactor');
 
+  for (const area of areaList) codes.add(`short:${area.code}`);
   for (const gate of Object.keys(table.gatekeepers)) {
+    codes.add(`short:${gate}`);
     for (let part = 1; part <= 3; part++) codes.add(loreCode(gate, part));
     codes.add(pageCode('gate', gate));
   }

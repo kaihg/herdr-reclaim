@@ -13,6 +13,7 @@ import { statusLine } from './status.js';
 import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from './status-message.js';
 import { currentAlly, healthText, hpRatio, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
+import { routeOverview } from './ladder-view.js';
 import { journalCommand } from './journal-reading.js';
 import { importantLine, renderJournal } from './journal-view.js';
 import { card, commandControl, commandLink, focusButton, heading, numberText, sectionLabel, sheet } from './ui-kit.js';
@@ -442,6 +443,8 @@ export default class Delve extends View {
     }
     const hints = routeHintSummary(g.state);
     if (hints) scene.child(note(hints));
+    const overview = () => routeOverview(g, narrow, t);
+    if (!narrow) scene.child(overview());
     page.child(scene);
     const controls = row().child(sectionLabel('操作', t));
     if (run) controls.child(numberText(`回城卷剩 ${run.scrolls} 張`));
@@ -499,6 +502,8 @@ export default class Delve extends View {
       party.child(note('鎖定後不會被自動換下'));
       body.child(party);
     }
+    // Narrow panes keep the entire encounter above the map; short panes defer it to details.
+    if (narrow && !this.shortScene) body.child(panel().child(overview()));
     records.child(sectionLabel('最近紀錄', t));
     if (!g.records.length) records.child(note(run ? '還沒走完第一步。' : '還沒出發。'));
     if (moment.pinned) records.child(importantLine(recordText(g, moment.pinned), t));
@@ -517,13 +522,9 @@ export default class Delve extends View {
       (cmd, label) => focusButton(cmd, label, dispatchCommand, t, 'link')));
     if (!this.sceneDetails) return root.child(page.child(details));
 
-    const cells = ladderCells(table, g.content.areas);
-    const index = cells.indexOf(activeCell);
-    details.child(sectionLabel('難度階梯', t)).child(div().child(cells.slice(Math.max(0, index - 2), index + 2)
-      .map(cell => `${cell === activeCell ? '目前：' : ''}${cellTitle(g, cell)}`).join('　')));
+    if (this.shortScene) details.child(overview());
     if (run) {
-      details.child(note(`區域路線：${run.areas.map(code => `${code === run.area ? '目前：' : ''}${text(code)}`).join(' › ')}`))
-        .child(numberText(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
+      details.child(numberText(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
       const detail = (unit, name) => {
         const affixes = unit.affixes?.length ? `　詞綴：${unit.affixes.map(text).join('、')}` : '';
         details.child(note(`${name}　${hpText(unit)}${affixes}`));

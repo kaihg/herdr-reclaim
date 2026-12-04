@@ -1,12 +1,12 @@
 import { pageTitle, phrase } from './theme-text.js';
 import { hintRecordText } from './hint-message.js';
 import { amountText } from './camp-options.js';
+import { cellParts } from './ladder.js';
 
-export function cellTitle(game, cell) {
-  const split = cell.lastIndexOf(':');
-  const zone = split < 0 ? cell : cell.slice(0, split);
-  const layer = split < 0 ? 'normal' : cell.slice(split + 1);
-  return `${game.content.text(zone)}・${/^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer)}`;
+export function cellTitle(game, cell, layerOnly = false) {
+  const [zone, layer] = cellParts(cell);
+  const title = /^affix\d+$/.test(layer) ? `詞綴層 ${layer.slice(5)}` : game.content.text(layer);
+  return layerOnly ? title : `${game.content.text(zone)}・${title}`;
 }
 
 function actionText(game) {
