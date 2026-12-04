@@ -16,7 +16,7 @@ function runtimeFor(api, directory) {
   const registry = globalThis.__herdrDelveRuntimes || (globalThis.__herdrDelveRuntimes = Object.create(null));
   return registry[directory] || (registry[directory] = {
     owner: null, queue: [], pending: null, state: null, action: null, records: null, error: null,
-    writeError: null, resting: false, version: 0, heartbeat: 0,
+    writeError: null, version: 0, heartbeat: 0,
   });
 }
 
@@ -125,7 +125,6 @@ export class Expedition {
     runtime.state = this.state;
     runtime.action = this.action;
     runtime.records = this.records;
-    runtime.resting = this.resting;
     runtime.rejection = this.rejection;
     runtime.saveText = this.previous;
     runtime.backupText = this.backup;
@@ -144,7 +143,6 @@ export class Expedition {
     if (runtime.state) this.state = runtime.state;
     this.action = runtime.action;
     if (runtime.records) this.records = runtime.records;
-    this.resting = runtime.resting;
     if (runtime.saveText !== undefined) this.previous = runtime.saveText;
     if (runtime.backupText !== undefined) this.backup = runtime.backupText;
     if (runtime.logText !== undefined) this.logPrevious = runtime.logText;
@@ -360,6 +358,38 @@ export class Expedition {
 
   depart() { return this.intervene('depart'); }
 
+  isMoving() {
+    const api = this.api;
+    return activity(api.agents(), api.terminals(), api.machines(), api.panes()) === 'moving';
+  }
+
+  sampleRest(now, moving) {
+    if (moving || !this.state?.run || this.state.run.complete) {
+      this.idleSince = null;
+      this.resting = false;
+      this.restTimer?.cancel();
+      this.restTimer = null;
+    } else {
+      this.idleSince ??= now;
+      this.resting = now - this.idleSince >= REST_DELAY;
+    }
+  }
+
+  // Herdr redraws a view on live activity changes. Give that copy its own
+  // one-shot deadline; presentation must not wait for either simulation timer.
+  observeRest(after) {
+    if (!this.ready || this.closed || this.closing || this.error || this.readOnly) return;
+    const now = this.api.now();
+    this.sampleRest(now, this.state?.run && !this.state.run.complete && this.isMoving());
+    if (this.idleSince == null || this.resting || this.restTimer) return;
+    this.restTimer = after(this.idleSince + REST_DELAY - now, () => {
+      this.restTimer = null;
+      if (this.closed || this.closing || this.resting) return false;
+      this.sampleRest(this.api.now(), this.isMoving());
+      return true;
+    });
+  }
+
   async tick() {
     if (this.closed || this.closing || this.error || this.runtime.error || this.readOnly || this.ticking) return false;
     this.ticking = true;
@@ -383,8 +413,7 @@ export class Expedition {
       const elapsed = now - (this.previousTick ?? now - INTERVAL);
       this.previousTick = now;
       if (elapsed > 2 * INTERVAL || elapsed <= 0) return this.runtimeVersion !== versionBeforeClaim;
-      const api = this.api;
-      const moving = activity(api.agents(), api.terminals(), api.machines(), api.panes()) === 'moving';
+      const moving = this.isMoving();
       const input = this.interventions[0];
       if (input && (input !== 'depart' || moving)) {
         this.interventions.shift();
@@ -405,20 +434,14 @@ export class Expedition {
           else this.runtime.campReceipt = null;
         }
         this.runtime.pending = null;
-        this.idleSince = moving ? null : now;
+        this.sampleRest(now, moving);
         this.publishRuntime();
         return true;
       }
       if (!this.state.run || this.state.run.complete) return this.runtimeVersion !== versionBeforeClaim;
-      if (!moving) {
-        this.idleSince ??= now;
-        if (this.resting || now - this.idleSince < REST_DELAY) return this.runtimeVersion !== versionBeforeClaim;
-        this.resting = true;
-        this.publishRuntime();
-        return true;
-      }
-      this.idleSince = null;
-      this.resting = false;
+      const wasResting = this.resting;
+      this.sampleRest(now, moving);
+      if (!moving) return this.resting !== wasResting || this.runtimeVersion !== versionBeforeClaim;
       const { state, events } = this.rules.advance(this.state, 'beat');
       this.state = state;
       let stepRecord, level;
@@ -485,7 +508,6 @@ export class Expedition {
         this.runtime.action = saved.action;
         this.runtime.saveText = text;
         this.runtime.backupText = this.backup;
-        this.runtime.resting = this.resting;
         this.previous = text;
         this.state = saved.state;
         this.action = saved.action;
@@ -496,6 +518,7 @@ export class Expedition {
 
   async close() {
     if (this.closed || this.closing) return;
+    this.restTimer?.cancel();
     this.closing = true;
     if (!this.ready) {
       this.closed = true;

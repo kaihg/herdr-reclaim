@@ -373,6 +373,9 @@ export default class Delve extends View {
   }
 
   render(cx) {
+    this.game.observeRest((ms, change) => cx.timer.after(ms, timer => {
+      if (change()) timer.notify();
+    }));
     if (this.part === 'status') { appWindow(); return statusLine(this, theme()); }
     const g = this.game;
     const error = statusErrorText(g);

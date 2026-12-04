@@ -28,7 +28,7 @@ function sandbox(base = searchOnly) {
   const api = { appHome: () => home, now: () => world.time, seed: () => 42, prepareDirectory: async () => {},
     runtime: directory => {
       if (!runtimes.has(directory)) runtimes.set(directory, { owner: null, queue: [], pending: null, state: null,
-        action: null, records: null, error: null, resting: false, version: 0, heartbeat: 0 });
+        action: null, records: null, error: null, version: 0, heartbeat: 0 });
       return runtimes.get(directory);
     },
     agents: () => world.agents, terminals: () => world.terminals, machines: () => world.machines, panes: () => world.panes,
@@ -325,6 +325,46 @@ test('工作一停即凍結，畫面稍後歇息；恢復只做一個動作', as
   expect(h.state).toBe(position);
   s.world.agents = [root]; await s.tick();
   expect(h.resting).toBe(false); expect(h.state.run.action).toBe(2);
+});
+
+test('#124 接縫 B：最後一份工作停止滿五秒，兩份畫面各自重繪，不等待下一拍或推進器交接', async () => {
+  const s = sandbox(), status = await s.open(), page = new Expedition(s.api);
+  await page.open(() => {});
+  await status.depart(); await s.tick(); await page.tick();
+  const position = status.state.run;
+  const views = [status, page].map((game, i) => {
+    let pending;
+    const draw = i ? () => gameScene(game) : () => statusNarrative(game);
+    const view = { text: draw(), paints: 0 };
+    view.liveChange = () => game.observeRest((ms, change) => {
+      pending = { at: s.world.time + ms, change };
+      return { cancel: () => { pending = null; } };
+    });
+    view.flush = () => {
+      if (pending && pending.at <= s.world.time) {
+        const { change } = pending; pending = null;
+        if (change()) { view.text = draw(); view.paints++; }
+      }
+    };
+    return view;
+  });
+  const sample = () => views.forEach(v => v.liveChange());
+  const flush = () => views.forEach(v => v.flush());
+  s.world.agents = [{ ...root, status: 'done' }];
+  sample();
+  s.world.time += 4000; s.world.agents = [root]; sample();
+  s.world.time += 1200; flush(); // 上次停止的期限不應把剛恢復的行進蓋掉。
+  expect(views.map(v => v.paints)).toEqual([0, 0]);
+  s.world.agents = [{ ...root, status: 'done' }]; sample();
+  s.world.time += 2400; sample();
+  s.world.time += 2599; flush();
+  expect(views.map(v => v.paints)).toEqual([0, 0]);
+  s.world.time++; flush();
+  expect(views.map(v => v.paints)).toEqual([1, 1]);
+  expect(views[0].text).toContain('歇息');
+  expect(views[1].text).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+  expect(status.state.run).toBe(position);
+  expect(page.state.run).toBe(position);
 });
 
 const child = (address, parent, status = 'working', state = 'live') => ({ address, parent, status, state });
