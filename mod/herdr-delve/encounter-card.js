@@ -5,24 +5,31 @@ import { card, numberText } from './ui-kit.js';
 import { hpRatio, hpText } from './scene-info.js';
 import { rasterSize } from './theme-art.js';
 
-function appendPortrait(row, code, art, t) {
-  const path = art(`portrait-${code}`, t);
+function appendPortrait(row, path, name, repaint, cx, t) {
   if (!path) return;
   const size = rasterSize(48, settings().zoom);
-  row.child(image(path).flex_none().w(size).h(size));
+  const sprite = image(path).flex_none().w(size).h(size);
+  if (repaint.use(path, cx)) row.child(sprite);
+  else {
+    const initial = String.fromCodePoint(name.trimStart().codePointAt(0));
+    const badge = div().absolute().inset_0().flex().items_center().justify_center().rounded(4)
+      .border_1().border_color(t.muted).bg(t.background).text_color(t.foreground).font_semibold().child(initial);
+    row.child(div().relative().flex_none().w(size).h(size).child(sprite).child(badge));
+  }
 }
 
-export function encounterCard(unit, trait, lock, content, t, narrow, compact) {
+export function encounterCard(unit, trait, lock, content, t, { narrow, shortScene: compact, artRepaint }, cx) {
   const down = unit.hp <= 0;
   const color = down ? t.muted : t.foreground;
   const tint = unit.side === 'ally' ? t.ansi2 : t.ansi1;
   const tile = card(t, narrow).flex_row().items_center().bg(t.surface)
     .px(compact ? 2 : 6).py(compact ? 0 : 3).gap(compact ? 2 : 5).text_size(13).text_color(color);
   if (unit.gatekeeper) tile.border_color(t.ansi1);
-  appendPortrait(tile, unit.sp, content.art, t);
+  const name = content.text(unit.sp);
+  appendPortrait(tile, content.art(`portrait-${unit.sp}`, t), name, artRepaint, cx, t);
 
   const heading = h_flex().flex_wrap().items_center().gap(4)
-    .child(div().font_semibold().child(content.text(unit.sp)));
+    .child(div().font_semibold().child(name));
   if (trait) heading.child(div().text_size(12).text_color(t.muted).child(trait));
   if (unit.gatekeeper) heading.child(div().px(3).rounded(2).bg(t.ansi1).text_color(t.background).text_size(11).child('守門者'));
   if (down) heading.child(div().text_size(12).child('倒下'));

@@ -479,7 +479,7 @@ export default class Delve extends View {
         const trait = member.trait ? text(member.trait) : '';
         const unit = currentAlly(run, index);
         const lock = button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定');
-        if (fight) allies.child(encounterCard(unit, trait, lock, g.content, t, narrow, compactFight));
+        if (fight) allies.child(encounterCard(unit, trait, lock, g.content, t, this, cx));
         else allies.child(row().child(div().child(`${text(member.sp)}${trait ? `・${trait}` : ''}　${healthText(unit)}`)).child(lock));
       });
       if (fight) {
@@ -494,7 +494,7 @@ export default class Delve extends View {
           foes.flex_1();
         }
         const addFoe = unit => foes.child(encounterCard(unit, enemyTrait(unit, run.talents ?? g.state.talents),
-          null, g.content, t, narrow, compactFight));
+          null, g.content, t, this, cx));
         const gate = fight.units.find(unit => unit.side === 'enemy' && unit.gatekeeper);
         if (gate) addFoe(gate);
         for (const unit of fight.units) {
