@@ -5,7 +5,7 @@ import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { blockedNarrative, gameScene, restMarker, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
-import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
+import { feedbackAt, modifierUnlockHint } from '../mod/herdr-delve/camp-feedback.js';
 import { carryOption } from '../mod/herdr-delve/camp-options.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
@@ -891,6 +891,44 @@ test('接縫 B：營地格子選擇排隊，套用後只修改下一局配置', 
   expect(h.state.run).toBeNull();
   expect(await h.depart()).toBe(true);
   expect(h.state.run.cell).toBe('z1:nightmare');
+  await h.close();
+});
+
+test('#131 接縫 B：預約撤退後才回看本局格子，拒絕仍留在原列且不退回規則長句', async () => {
+  const s = sandbox(), h = await s.open();
+  await h.depart();
+  const run = h.state.run, row = `setCell:${run.cell}`;
+  run.pendingRetreat = true;
+  run.step = h.content.areas[run.area].steps;
+  expect(h.intervene(row)).toBe(true);
+  expect(statusNarrative(h)).toBe('⏳ 正在選擇下一局格子…');
+  await s.tick();
+  expect(feedbackAt(h, row, s.world.time)).toBe('✕ 這是本局的格子。');
+  await s.tick(); // The next beat applies the booked retreat before the receipt expires.
+  expect(h.state.run).toBeNull();
+  const reopened = await s.open();
+  expect(feedbackAt(reopened, row, s.world.time)).toBe('✕ 這是本局的格子。');
+  expect(feedbackAt(reopened, 'setCell:z1:nightmare', s.world.time)).toBe('');
+  await s.tick(4000);
+  expect(feedbackAt(reopened, row, s.world.time)).toBe('');
+  await reopened.close(); await h.close();
+});
+
+test('#131 接縫 B：未開放的修飾即時回覆具名條件；通關後同一命令可套用', async () => {
+  const s = sandbox(), h = await s.open(), row = 'setMods:noScroll';
+  const before = s.files.get(save);
+  const hint = modifierUnlockHint(h.state, h);
+  expect(hint).toBe(`通關「${theme.z1}・${theme.normal}」後開放`);
+  expect(h.intervene(row)).toBe(true);
+  expect(feedbackAt(h, row, s.world.time)).toBe(`✕ ${hint}`);
+  expect(h.pendingIntervention).toBeNull();
+  expect(s.files.get(save)).toBe(before);
+  h.state.cleared.push(h.state.cell);
+  expect(modifierUnlockHint(h.state, h)).toBe('');
+  expect(feedbackAt(h, row, s.world.time)).toBe(`✕ ${hint}`);
+  expect(h.intervene(row)).toBe(true); await s.tick();
+  expect(h.state.modifiers).toEqual(['noScroll']);
+  expect(feedbackAt(h, row, s.world.time, '已選擇無回城卷')).toBe('✓ 已選擇無回城卷');
   await h.close();
 });
 

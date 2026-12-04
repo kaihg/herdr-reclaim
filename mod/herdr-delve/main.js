@@ -1,6 +1,5 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, ScrollHandle } from 'gpui-base';
-import { ladderCells } from './ladder.js';
 import { agents, terminals, machines, panes, spaces, theme, checking, appHome, readTextFile, writeTextFile, exec, nextCommand, setBadge, window as appWindow } from 'herdr';
 import { readdir } from 'fs/promises';
 import { Expedition } from './host.js';
@@ -8,7 +7,7 @@ import { campControls, campPageCommand, campPreparation, campView, individualDet
 import { directoryEntry, individualCard, optionCard } from './camp-cards.js';
 import { amountText, carryOption, hasBuyableTalent, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
 import { branchNames, materialNeeds, talentEffect, talentPrice } from './talent-view.js';
-import { feedbackAt } from './camp-feedback.js';
+import { feedbackAt, modifierUnlockHint } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { blockedNarrative, gameScene, restMarker, routeHints, statusErrorText } from './status-message.js';
@@ -71,12 +70,11 @@ function campPage(page, game, narrow, view, t, hasError) {
   const { entries, maxSelected } = game.content.table.modifiers;
   const modifierSummary = modifiers.length ? modifiers.map(code => modifierLabels[code] ?? code).join('、') : '未選';
   const multiplier = modifierMultiplier(modifiers, game.content.table).text;
-  const firstCell = ladderCells(game.content.table, game.content.areas)[0];
-  const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(firstCell);
+  const unlockHint = modifierUnlockHint(state, game);
   const section = view.campSection;
   const inside = narrow && section;
   const prep = inside ? null : campPreparation(game);
-  const modsSummary = modifiersUnlocked ? `${modifierSummary} · 結算 ×${multiplier}` : '尚未開放';
+  const modsSummary = unlockHint ? '尚未開放' : `${modifierSummary} · 結算 ×${multiplier}`;
   const menu = [
     ['next', '改選下一局', prep?.destination ?? ''],
     ['mods', '修飾', game.pendingIntervention?.startsWith('setMods:')
@@ -221,10 +219,9 @@ function campPage(page, game, narrow, view, t, hasError) {
       if (run) out.child(sectionLabel('下一局生效', t));
       const modsFull = modifiers.length >= maxSelected;
       out.child(numberText(`已選 ${modifiers.length}／${maxSelected}${modsFull ? '（已滿，先移除一項）' : ''} · 結算 ×${multiplier}`));
-      if (!modifiersUnlocked) {
-        const reason = `修飾尚未開放。請先通關「${cellTitle(game, firstCell)}」。`;
+      if (unlockHint) {
         const row = card(t, narrow).border_dashed().border_color(t.muted);
-        response(row, receipt?.input.startsWith('setMods:') ? receipt.row : 'mods:locked', '', reason);
+        response(row, receipt?.input.startsWith('setMods:') ? receipt.row : 'mods:locked', '', unlockHint);
         out.child(row.child(link('selectCamp:carry', '前往整備帶出 ›')));
         return out;
       }
@@ -271,9 +268,9 @@ function campPage(page, game, narrow, view, t, hasError) {
       const status = clearedCell ? '已通關（可重刷）' : unlocked ? '已解鎖' : '未解鎖';
       const row = card(t, narrow);
       row.child(div().child(`${cellTitle(game, cell)}　${status}`));
-      const reason = entry.inRun ? '這是本局的格子。' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
+      const reason = entry.inRun ? '本局' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
       row.child(control(`setCell:${cell}`, entry.nextRun ? '已選為下一局' : '選為下一局', reason));
-      response(row, `setCell:${cell}`, '已選為下一局', reason, entry.inRun ? '本局' : reason);
+      response(row, `setCell:${cell}`, '已選為下一局', reason);
       out.child(row);
     }
     return out;

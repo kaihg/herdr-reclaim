@@ -328,7 +328,7 @@ export class Expedition {
       : modifiers ? false : storage || batch || carry || talent ? false : !cell && state.run === null) return false;
     if (input === 'reserveRetreat' && state.run.pendingRetreat) return false;
     if (input === 'cancelRetreat' && !state.run.pendingRetreat) return false;
-    if (!seen) this.runtime.campReceipt = campReceipt(input, state);
+    if (!seen) this.runtime.campReceipt = campReceipt(input, state, this);
     if (modifiers) {
       const rejection = this.rules.advance(state, input).events.find(event => event.type === 'reject');
       if (rejection) {
