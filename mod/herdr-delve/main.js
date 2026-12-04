@@ -18,6 +18,7 @@ import { routeOverview } from './ladder-view.js';
 import { sceneBand } from './scene-band.js';
 import { journalCommand } from './journal-reading.js';
 import { importantLine, renderJournal } from './journal-view.js';
+import { createArtRepaint } from './art-repaint.js';
 import { card, commandControl, commandLink, focusButton, heading, numberText, sectionLabel, sheet } from './ui-kit.js';
 import { props as modProps } from 'herdr';
 
@@ -306,6 +307,7 @@ export default class Delve extends View {
     this.fullLadder = false;
     this.releaseBatchTimer = null;
     if (this.part !== 'status') {
+      this.artRepaint = createArtRepaint();
       this.sceneScroll = ScrollHandle.new();
       this.campScroll = ScrollHandle.new();
       this.journalScroll = ScrollHandle.new();
@@ -353,6 +355,7 @@ export default class Delve extends View {
   }
 
   async close() {
+    this.artRepaint?.close();
     this.sceneScroll?.release();
     this.campScroll?.release();
     this.journalScroll?.release();
@@ -402,7 +405,7 @@ export default class Delve extends View {
     const campActions = campControls(g.state);
     const text = g.content.text;
     if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
-    if (this.journal) return root.child(renderJournal(page, g, this, t, dispatchCommand, cellTitle));
+    if (this.journal) return root.child(renderJournal(page, g, this, t, dispatchCommand, cellTitle, cx));
     if (this.campPage) {
       if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
         const deadline = this.releaseBatchUntil;

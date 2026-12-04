@@ -7,5 +7,5 @@ export function collectionEntry(content, dex, code, palette) {
   const name = content.text(code);
   const portrait = gate ? content.art(`portrait-${code}`, palette) : null;
   return { record, gate, complete, seen, status, name, portrait,
-    initial: portrait ? null : String.fromCodePoint(name.trimStart().codePointAt(0)) };
+    initial: String.fromCodePoint(name.trimStart().codePointAt(0)) };
 }

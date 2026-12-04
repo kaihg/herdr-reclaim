@@ -17,7 +17,19 @@ export function importantLine(value, t) {
   return div().text_color(t.accent).child(value);
 }
 
-export function renderJournal(page, game, view, t, dispatch, cellTitle) {
+function collectionMark(initial, portrait, size, repaint, cx, t) {
+  const sprite = portrait ? image(portrait).w(size).h(size) : null;
+  if (repaint.use(portrait, cx)) return sprite;
+  const badge = div().flex().items_center().justify_center().w(40).h(40).rounded(5)
+    .border_1().border_color(t.muted).bg(t.background).text_color(t.foreground).text_size(18).font_semibold().child(initial);
+  if (!sprite) return badge;
+  // The native loader only starts on paint. Leave the image mounted behind
+  // an opaque badge until the first scheduled redraw.
+  return div().relative().w(size).h(size).child(sprite)
+    .child(div().absolute().inset_0().flex().items_center().justify_center().bg(t.chrome).child(badge));
+}
+
+export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
   const { state, content, records } = game, { text, table } = content;
   const j = view.journal, fullLog = j.section === 'records';
   const row = () => div().flex().flex_wrap().gap(6);
@@ -109,9 +121,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle) {
       for (const code of entries) {
         const { record: e, gate, complete, seen, status, name, portrait, initial } = collectionEntry(content, dex, code, t);
         if (complete) completed++;
-        const mark = portrait ? image(portrait).w(size).h(size)
-          : div().flex().items_center().justify_center().w(40).h(40).rounded(5)
-            .border_1().border_color(t.muted).bg(t.background).text_color(t.foreground).text_size(18).font_semibold().child(initial);
+        const mark = collectionMark(initial, portrait, size, view.artRepaint, cx, t);
         const icon = div().flex().w(Math.max(size, 40)).flex_none().items_center().justify_center()
           .opacity(complete ? 1 : seen ? 0.78 : 0.5).child(mark);
         const cmd = `journalDetail:${code}`;
