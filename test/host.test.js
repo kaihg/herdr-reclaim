@@ -6,6 +6,7 @@ import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
 import { blockedNarrative, gameScene, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
+import { carryOption } from '../mod/herdr-delve/camp-options.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { campPageCommand, campPreparation, campView, individualDetails, requestBatchRelease } from '../mod/herdr-delve/camp-view.js';
@@ -170,6 +171,35 @@ test('#103 接縫 B：多人帶出移除、購買升階及放生後，回饋仍�
   expect(JSON.stringify(h.state)).toBe(before); await s.tick(4000);
   expect(at('release:2')).toBe('');
   expect(JSON.parse(s.files.get(save)).state).toEqual(JSON.parse(before));
+});
+
+test('#127 接縫 B：帶出已滿只回覆按下的候選個體，退去回饋後可移出再帶另一隻', async () => {
+  const s = sandbox(), state = newState(127, table);
+  state.storage.push({ ...state.storage[0], id: 2 }, { ...state.storage[0], id: 3 }, { ...state.storage[0], id: 4 });
+  state.talents.team = 1;
+  state.carry = [1, 2];
+  s.files.set(save, JSON.stringify({ state }));
+  const h = await s.open(), before = s.files.get(save);
+  const option = id => carryOption(h.state.carry.includes(id), h.state.carry.length, 2);
+  const at = id => feedbackAt(h, `setCarry:${id}`, s.world.time, '已加入帶出', option(id).reason);
+  expect(option(4)).toMatchObject({ label: '加入帶出（已滿）', note: '' });
+  expect(h.intervene('setCarry:1,2,4')).toBe(true);
+  expect(at(4)).toBe('⏳ 正在調整帶出…');
+  expect(at(3)).toBe('');
+  await s.tick();
+  expect(at(4)).toBe('✕ 帶出已滿，先移出一隻。');
+  expect(at(3)).toBe('');
+  expect(s.files.get(save)).toBe(before);
+  await s.tick(); await s.tick();
+  expect(at(4)).toBe('');
+  h.intervene('setCarry:1'); await s.tick();
+  expect(option(1).reason).toContain('至少留一隻');
+  expect(option(3)).toEqual({ label: '加入帶出' });
+  h.intervene('setCarry:1,3'); await s.tick();
+  expect(at(3)).toBe('✓ 已加入帶出');
+  expect(at(4)).toBe('');
+  expect(JSON.parse(s.files.get(save)).state.carry).toEqual([1, 3]);
+  await h.close();
 });
 
 test('#103 接縫 B：兩檔損毀、版本不相容與備份讀取失敗分別提供下一步，原檔未改', async () => {

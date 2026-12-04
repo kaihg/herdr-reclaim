@@ -2,6 +2,16 @@ export const modifierLabels = { noScroll: '無回城卷', halfSupply: '補給減
 export const lastCarry = '至少留一隻。先加入另一隻，再移出這隻。';
 export const carriedRelease = '這隻已選為下一局帶出，不能放生。';
 
+const addCarry = { label: '加入帶出' };
+const removeCarry = { label: '移出帶出' };
+const removeLast = { label: '移出帶出', reason: lastCarry };
+const addWhenFull = { label: '加入帶出（已滿）', reason: '帶出已滿，先移出一隻。', note: '' };
+
+export function carryOption(picked, count, limit) {
+  if (picked) return count === 1 ? removeLast : removeCarry;
+  return count >= limit ? addWhenFull : addCarry;
+}
+
 export function modifierConflict(selected, proposed, entries) {
   for (const code of proposed) {
     const conflict = proposed.find(other => other !== code && entries[other].group === entries[code].group);

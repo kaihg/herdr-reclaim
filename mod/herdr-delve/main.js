@@ -6,7 +6,7 @@ import { readdir } from 'fs/promises';
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campPreparation, campView, individualDetails, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
 import { directoryEntry, individualCard, optionCard } from './camp-cards.js';
-import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
+import { amountText, carryOption, hasBuyableTalent, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
 import { branchNames, materialNeeds, talentEffect, talentPrice } from './talent-view.js';
 import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
@@ -52,14 +52,6 @@ function enemyTrait(unit, talents) {
   return `${traitTiers[(unit.traitTier || 1) - 1]}特質${unit.shiny ? ' ✨ 異色' : ''}`;
 }
 
-const modifierCosts = {
-  noScroll: '下一局不能用回城卷',
-  halfSupply: '下一局回營補給後，夥伴只恢復一半血量',
-  fewerActive: '下一局同時上場的夥伴少一隻',
-  noCapture: '下一局不會嘗試捕捉',
-  soloCarry: '下一局出發時只能帶出一隻',
-};
-
 function waitingMark() {
   return div().flex_none().child('⏳').loop('opacity', { from: 0.45, to: 1, period: 1200 });
 }
@@ -100,30 +92,30 @@ function campPage(page, game, narrow, view, t, hasError) {
   // Direct children of the scroll handle: optional error, header, section, footer.
   view.campFooterIndex = ['carry', 'storage', 'talents'].includes(section) ? 2 + Number(hasError) : null;
   if (view.campFooterIndex !== null) navigation.child(link('campEnd', '到頁尾'));
-  const header = card(t, narrow).child(sectionLabel('冒險手記', t))
-    .child(heading(inside ? `營地 › ${sectionName}` : '營地')).child(navigation);
+  const header = card(t, narrow).child(heading(inside ? `營地 › ${sectionName}` : '營地')).child(navigation);
   if (game.readOnly) header.child(div().text_color(t.muted).child(gameScene(game)));
   else if (game.pendingIntervention === 'depart') header.child(waitingLine(gameScene(game)).text_color(t.muted));
-  else if (run) header.child(div().child('這一局照常前進；以下只影響下一局'));
   page.child(header);
   const now = Date.now(), receipt = game.runtime.campReceipt;
   const control = (command, label, reason = '') => commandControl(div(), command, label, dispatchCommand, t,
     { muted: !!reason, disabled: !!(game.readOnly || game.pendingIntervention) });
-  const response = (parent, key, success, reason = '') => {
+  const response = (parent, key, success, reason = '', note = reason) => {
     const message = feedbackAt(game, key, now, success, reason);
     if (message && receipt?.phase === 'pending') parent.child(waitingLine(message).text_color(t.muted));
-    else if (message || reason) parent.child(div().text_color(message ? t.foreground : t.muted).child(message || reason));
+    else if (message || note) parent.child(div().text_color(message ? t.foreground : t.muted).child(message || note));
   };
   const selectedContent = () => {
     // All section navigation goes through campPageCommand.
-    const out = card(t, narrow).child(sectionLabel(sectionName, t));
+    const out = card(t, narrow);
+    if (!inside) out.child(sectionLabel(sectionName, t));
+    if (run && (section === 'next' || section === 'carry')) out.child(sectionLabel('下一局生效', t));
     if (section === 'carry' || section === 'storage') {
       out.gap(6);
       const carry = new Set(state.carry), storage = section === 'storage';
       const names = state.storage.filter(ind => carry.has(ind.id)).map(ind => text(ind.sp));
-      out.child(heading(`已選帶出 ${carry.size} 隻：${names.join('、')}`));
-      out.child(numberText(storage ? `倉庫空間 ${state.storage.length}／${storageCapacity}` : `帶出上限 ${carryLimit} 隻`).text_color(t.muted));
+      out.child(heading(`已選帶出 ${carry.size}／${carryLimit} 隻：${names.join('、')}`));
       if (storage) {
+        out.child(numberText(`倉庫空間 ${state.storage.length}／${storageCapacity}`).text_color(t.muted));
         const batch = v_flex().gap(3);
         const count = game.rules.releaseBatchCount(state);
         if (!count) batch.child(div().text_color(t.muted).child('批次放生：沒有符合條件的個體。'));
@@ -145,23 +137,21 @@ function campPage(page, game, narrow, view, t, hasError) {
         const actions = div().flex().flex_wrap().items_center().gap(8)
           .child(link(`toggleIndividual:${individual.id}`, details ? '收合詳情' : '查看詳情 ›'));
         if (section === 'carry') {
-          const reason = picked && carry.size === 1 ? lastCarry : !picked && carry.size >= carryLimit ? '帶出數已滿。先移出另一隻，再加入這隻。' : '';
+          const { label, reason, note } = carryOption(picked, carry.size, carryLimit);
           const ids = picked ? state.carry.filter(id => id !== individual.id) : [...state.carry, individual.id];
-          actions.child(control(`setCarry:${ids.join(',')}`, picked ? '移出帶出' : '加入帶出', reason));
+          actions.child(control(`setCarry:${ids.join(',')}`, label, reason));
           row.child(actions);
           if (details) row.child(div().text_color(t.muted).child(details));
-          response(row, `setCarry:${individual.id}`, picked ? '已選為下一局帶出' : '已移出帶出', reason);
+          response(row, `setCarry:${individual.id}`, picked ? '已選為下一局帶出' : '已移出帶出', reason, note);
         } else {
           const keep = `keep:${individual.id}`, release = `release:${individual.id}`;
           actions.child(control(keep, individual.keep ? '取消留著' : '留著'));
           // Separate the irreversible action from “keep”, even when the row wraps.
-          const reason = picked ? (state.storage.length === 1 ? `倉庫最後一隻。${carriedRelease}` : carriedRelease) : '';
-          const releaseArea = v_flex().min_w(0).pl(8).border_l(1).border_color(t.border);
-          if (reason) response(releaseArea, release, '', reason);
-          else {
-            releaseArea.child(control(release, '放生'));
-            response(releaseArea, release, '');
-          }
+          const last = state.storage.length === 1;
+          const reason = picked ? (last ? '倉庫最後一隻，不能放生。' : '請先移出帶出名單。') : '';
+          const releaseArea = v_flex().min_w(0).pl(8).border_l(1).border_color(t.border)
+            .child(control(release, picked ? '不能放生' : '放生', reason));
+          response(releaseArea, release, '', reason, last ? '倉庫最後一隻' : '');
           actions.child(releaseArea);
           row.child(actions);
           if (details) row.child(div().text_color(t.muted).child(details));
@@ -172,7 +162,8 @@ function campPage(page, game, narrow, view, t, hasError) {
       }
       if (released && receipt.index === state.storage.length) releasedLine();
       if (!storage && state.storage.length > carry.size) {
-        out.child(div().text_color(t.muted).child('可選個體')).child(candidates);
+        const title = carry.size >= carryLimit ? `可選個體 · 帶出已滿 ${carry.size}／${carryLimit}，先移出一隻` : '可選個體';
+        out.child(div().text_color(t.muted).child(title)).child(candidates);
       }
       return out;
     }
@@ -221,12 +212,14 @@ function campPage(page, game, narrow, view, t, hasError) {
       return out;
     }
     if (section === 'mods') {
-      out.child(numberText(`下一局修飾：已選 ${modifiers.length}／${maxSelected}；結算 ×${multiplier}`));
       if (run) {
         const cmd = run.pendingRetreat ? 'cancelRetreat' : 'reserveRetreat';
         out.child(control(cmd, run.pendingRetreat ? '已預約：到下一位守門者前撤退・取消預約' : '預約到下一位守門者前撤退'));
         if (game.pendingIntervention === cmd) out.child(waitingLine(pendingInterventionText(cmd)).text_color(t.muted));
       }
+      if (run) out.child(sectionLabel('下一局生效', t));
+      const modsFull = modifiers.length >= maxSelected;
+      out.child(numberText(`已選 ${modifiers.length}／${maxSelected}${modsFull ? '（已滿，先移除一項）' : ''} · 結算 ×${multiplier}`));
       if (!modifiersUnlocked) {
         const reason = `修飾尚未開放。請先通關「${cellTitle(game, firstCell)}」。`;
         const row = card(t, narrow).border_dashed().border_color(t.muted);
@@ -239,12 +232,16 @@ function campPage(page, game, narrow, view, t, hasError) {
         const picked = modifiers.includes(code);
         const next = picked ? modifiers.filter(m => m !== code) : [...modifiers, code];
         const conflict = picked ? '' : modifierConflict(modifiers, next, entries);
-        const full = next.length > maxSelected ? `已選滿 ${maxSelected} 項。請先移除一項。` : '';
-        const reason = conflict && full ? `已選滿 ${maxSelected} 項。${conflict}` : conflict || full;
-        const row = optionCard(`${picked ? '✓ ' : ''}${label}`, [modifierCosts[code] ?? code,
-          numberText(`結算 ×${entry.multiplier}`).text_color(t.muted)], t, narrow);
-        row.child(control(`setMods:${next.join(',')}`, picked ? '移除' : '選擇', reason));
-        response(row, `setMods:${code}`, picked ? `已選擇${label}` : `已移除${label}`, reason);
+        const full = !picked && modsFull;
+        const reason = conflict || (full ? '已選滿，請先移除一項。' : '');
+        const lines = [];
+        if (code === 'halfSupply') lines.push('補給只恢復一半血量');
+        if (code === 'fewerActive') lines.push(`上場上限 ${game.content.table.combat.teamSize - 1} 隻`);
+        if (code === 'soloCarry') lines.push('只限出發時的帶出名單');
+        lines.push(numberText(`結算 ×${entry.multiplier}`).text_color(t.muted));
+        const row = optionCard(`${picked ? '✓ ' : ''}${label}`, lines, t, narrow);
+        row.child(control(`setMods:${next.join(',')}`, picked ? '移除' : full ? '選擇（已滿）' : '選擇', reason));
+        response(row, `setMods:${code}`, picked ? `已選擇${label}` : `已移除${label}`, reason, conflict);
         out.child(row);
       }
       return out;
@@ -273,9 +270,9 @@ function campPage(page, game, narrow, view, t, hasError) {
       const status = clearedCell ? '已通關（可重刷）' : unlocked ? '已解鎖' : '未解鎖';
       const row = card(t, narrow);
       row.child(div().child(`${cellTitle(game, cell)}　${status}`));
-      const reason = entry.inRun ? '這一局的格子不能更改；改選其他已解鎖格子只影響下一局' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
+      const reason = entry.inRun ? '這是本局的格子。' : !unlocked ? `請先通關「${cellTitle(game, previous)}」` : '';
       row.child(control(`setCell:${cell}`, entry.nextRun ? '已選為下一局' : '選為下一局', reason));
-      response(row, `setCell:${cell}`, '已選為下一局', reason);
+      response(row, `setCell:${cell}`, '已選為下一局', reason, entry.inRun ? '本局' : reason);
       out.child(row);
     }
     return out;
@@ -289,9 +286,9 @@ function campPage(page, game, narrow, view, t, hasError) {
     return menuCard;
   };
   const preparation = () => {
-    const panel = card(t, narrow).child(sectionLabel('準備下一局', t))
-      .child(div().child(`下一局：${prep.destination}`))
-      .child(div().child(`帶出：${prep.party}`));
+    const panel = card(t, narrow);
+    if (run && !section) panel.child(sectionLabel('下一局生效', t));
+    panel.child(heading(`下一局：${prep.destination}`)).child(div().child(`帶出：${prep.party}`));
     if (prep.canDepart) panel.child(commandControl(div().id('depart'), 'depart', '出發', dispatchCommand, t, { kind: 'primary' }));
     return panel;
   };
