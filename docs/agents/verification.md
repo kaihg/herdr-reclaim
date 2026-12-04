@@ -4,14 +4,14 @@
 | --- | --- | --- |
 | 接縫 A：規則 | `bun test test/rules.test.js` | 固定種子與內容表，直接餵 `advance(state, input)`；斷言狀態、動作與步末收穫。 |
 | 接縫 B：宿主 | `bun test test/host.test.js` | 假 herdr 的終端、機器、時鐘、計時器與檔案；驗證行進、歇息、錯誤、寫入邊界與重開。 |
-| 原生載入與首次 render | `herdr-app check mod/herdr-delve` | 模組、manifest 與初次 render 能載入，不替代非同步初始化或畫面驗收。 |
+| 原生載入與首次 render | `herdr-app check mods/herdr-delve` | 模組、manifest 與初次 render 能載入，不替代非同步初始化或畫面驗收。 |
 | 實機 QA | `herdr-app --version`、`herdr-app status`、`herdr-app shot <檔名>.png` | 由沒有參與實作的 context 在隔離視窗操作，檢視實際截圖。 |
 
 提交前執行 `bun test`。遊戲 tab 的文字、版面與原生點擊走實機 QA，不另造 render tree 測試接縫。
 
 ## 實機情境
 
-使用獨立的 `HERDR_APP_HOME` 與 core，不改日常 layout、spaces 或玩家存檔。將 `mod/herdr-delve/` 複製到測試 home 的 `mods/`，在該視窗的 space 執行：
+使用獨立的 `HERDR_APP_HOME` 與 core，不改日常 layout、spaces 或玩家存檔。將 `mods/herdr-delve/` 複製到測試 home 的 `mods/`，在該視窗的 space 執行：
 
 ```sh
 herdr-app do tab.new --name 主角冒險 --mod herdr-delve

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createArtRepaint } from '../mod/herdr-delve/art-repaint.js';
+import { createArtRepaint } from '../mods/herdr-delve/art-repaint.js';
 
 // Drive the same timer.after/cancel/notify interface as the native view without sleeping.
 function clock() {

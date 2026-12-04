@@ -1,10 +1,10 @@
-import { currentAlly, healthText, hpRatio, hpText, retreatBooking, showWorkHint, stepText } from '../mod/herdr-delve/scene-info.js';
-import { accentResult, importantRecord, sceneMoments } from '../mod/herdr-delve/scene-results.js';
-import { gameScene, restMarker, sceneNarrative, statusNarrative } from '../mod/herdr-delve/status-message.js';
-import { loadContent } from '../mod/herdr-delve/content.js';
-import { createRules, newState } from '../mod/herdr-delve/rules.js';
-import table from '../mod/herdr-delve/table.json';
-import theme from '../mod/herdr-delve/theme.json';
+import { currentAlly, healthText, hpRatio, hpText, retreatBooking, showWorkHint, stepText } from '../mods/herdr-delve/scene-info.js';
+import { accentResult, importantRecord, sceneMoments } from '../mods/herdr-delve/scene-results.js';
+import { gameScene, restMarker, sceneNarrative, statusNarrative } from '../mods/herdr-delve/status-message.js';
+import { loadContent } from '../mods/herdr-delve/content.js';
+import { createRules, newState } from '../mods/herdr-delve/rules.js';
+import table from '../mods/herdr-delve/table.json';
+import theme from '../mods/herdr-delve/theme.json';
 
 const content = loadContent(table, theme);
 const rules = createRules(content);

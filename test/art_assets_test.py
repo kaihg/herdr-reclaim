@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ArtAssets(unittest.TestCase):
     def test_release_is_reproducible(self):
-        release = ROOT / 'mod/herdr-delve/art/default/v1'
+        release = ROOT / 'mods/herdr-delve/art/default/v1'
         listed = json.loads((release / 'manifest.json').read_text())
         self.assertEqual(listed, sorted(p.name for p in release.iterdir() if p.suffix in {'.png', '.svg'}))
         with tempfile.TemporaryDirectory() as temp:

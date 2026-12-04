@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { statusStrip } from '../mod/herdr-delve/status-strip.js';
-import { statusMarkers } from '../mod/herdr-delve/status-message.js';
-import theme from '../mod/herdr-delve/theme.json';
+import { statusStrip } from '../mods/herdr-delve/status-strip.js';
+import { statusMarkers } from '../mods/herdr-delve/status-message.js';
+import theme from '../mods/herdr-delve/theme.json';
 
 const content = { text: key => theme[key] ?? key };
 const run = () => ({ areas: ['甲', '乙', '丙', '丁'], area: '乙' });

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { nearbyCells, routeStops, stopName } from '../mod/herdr-delve/route-progress.js';
-import { cellTitle } from '../mod/herdr-delve/scene-results.js';
+import { nearbyCells, routeStops, stopName } from '../mods/herdr-delve/route-progress.js';
+import { cellTitle } from '../mods/herdr-delve/scene-results.js';
 
 const cells = ['a', 'b', 'c', 'd', 'e'];
 test('階梯以本局而非下一局為中心，分開判斷前線、既有解鎖與目前格', () => {

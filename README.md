@@ -23,11 +23,11 @@ herdr-app do herdr-delve.openCampFromStatus
 
 ## Update｜更新
 
-直接用新版 `mod/herdr-delve/` 的內容覆蓋原本的 `mods/herdr-delve/`。不要重跑 add，不改 layout，也不動 `data/`。可請 agent 代做；若已取得新版 repo，在根目錄執行：
+直接用新版 `mods/herdr-delve/` 的內容覆蓋原本的 `mods/herdr-delve/`。不要重跑 add，不改 layout，也不動 `data/`。可請 agent 代做；若已取得新版 repo，在根目錄執行：
 
 ```sh
 app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-rsync -a mod/herdr-delve/ "$app_home/mods/herdr-delve/"
+rsync -a mods/herdr-delve/ "$app_home/mods/herdr-delve/"
 herdr-app check "$app_home/mods/herdr-delve"
 ```
 
@@ -47,4 +47,4 @@ herdr 會重新載入 mod。開啟遊戲 tab 確認進度接續。
 
 遊戲 tab 的「最近紀錄」會突出最近一次捕捉、隊伍升級、守門者勝利或全隊倒下的結果。下一步的普通動作不會洗掉它，也不會另外發出提示。
 
-發佈到 herdr.dev 的 GitHub repo topic 是 `herdr-mod`。暗黑破壞神為非官方主題包，權利歸屬見 [THEME-NOTICE](mod/herdr-delve/THEME-NOTICE)。
+發佈到 herdr.dev 的 GitHub repo topic 是 `herdr-mod`。暗黑破壞神為非官方主題包，權利歸屬見 [THEME-NOTICE](mods/herdr-delve/THEME-NOTICE)。

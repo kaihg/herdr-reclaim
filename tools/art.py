@@ -4,7 +4,7 @@
 python3 tools/art.py tiles
 python3 tools/art.py sprite magenta.png portrait-hero
 python3 tools/art.py scene illustration.png scene-camp
-python3 tools/art.py manifest --out mod/herdr-delve/art/default/v2  # after manual changes
+python3 tools/art.py manifest --out mods/herdr-delve/art/default/v2  # after manual changes
 Use --out DIR after a subcommand for another pack/version. Never replace a
 published image in place: copy the pack to a new version and bump theme-art.js.
 """
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
-DEFAULT = Path(__file__).resolve().parents[1] / 'mod/herdr-delve/art/default/v1'
+DEFAULT = Path(__file__).resolve().parents[1] / 'mods/herdr-delve/art/default/v1'
 
 # Hand-drawn outlines; GPUI uses their alpha as a text_color mask.
 STATUS = {

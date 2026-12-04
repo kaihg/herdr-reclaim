@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readContent } from '../mod/herdr-delve/content.js';
-import { rasterSize } from '../mod/herdr-delve/theme-art.js';
-import { sceneBandLayout } from '../mod/herdr-delve/scene-band-layout.js';
-import table from '../mod/herdr-delve/table.json';
+import { readContent } from '../mods/herdr-delve/content.js';
+import { rasterSize } from '../mods/herdr-delve/theme-art.js';
+import { sceneBandLayout } from '../mods/herdr-delve/scene-band-layout.js';
+import table from '../mods/herdr-delve/table.json';
 
 // Exercise the same directory read as QuickJS, including native missing-directory errors.
 async function withPack(theme, files, run, { list = readdir, manifest } = {}) {
@@ -89,7 +89,7 @@ const denied = () => { throw new TypeError('path is outside every granted read r
 test('出貨包的場景與肖像在實檔和清單模式下皆可解析，切換配色不換圖', async () => {
   const home = await mkdtemp(join(tmpdir(), 'delve-release-'));
   try {
-    await symlink(join(import.meta.dir, '../mod'), join(home, 'mods'));
+    await symlink(join(import.meta.dir, '../mods'), join(home, 'mods'));
     const roles = ['scene-camp', 'scene-z1a1', 'scene-z1a2', 'scene-z1a3', 'scene-z1a4',
       'portrait-hero', 'portrait-z1g1', 'portrait-z1g2', 'portrait-z1g3', 'portrait-z1g4',
       ...Array.from({ length: 12 }, (_, i) => `portrait-z1s${String(i + 1).padStart(2, '0')}`)];

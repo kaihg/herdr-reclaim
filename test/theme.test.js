@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { loadContent } from '../mod/herdr-delve/content.js';
-import { journalZones, loreCode, pageCode } from '../mod/herdr-delve/journal.js';
-import { cellParts, ladderCells } from '../mod/herdr-delve/ladder.js';
-import { phrase } from '../mod/herdr-delve/theme-text.js';
-import table from '../mod/herdr-delve/table.json';
-import theme from '../mod/herdr-delve/theme.json';
+import { loadContent } from '../mods/herdr-delve/content.js';
+import { journalZones, loreCode, pageCode } from '../mods/herdr-delve/journal.js';
+import { cellParts, ladderCells } from '../mods/herdr-delve/ladder.js';
+import { phrase } from '../mods/herdr-delve/theme-text.js';
+import table from '../mods/herdr-delve/table.json';
+import theme from '../mods/herdr-delve/theme.json';
 
 const { areas, text } = loadContent(table, theme);
 function requireText(code) {
@@ -66,9 +66,9 @@ test('主題專詞不進入內容表、模組程式或測試', async () => {
   expect(theme.hero).toBe(hero);
   expect(theme.captureVerb).toBe('捕捉');
   expect(Object.values(theme).join('\n')).not.toContain('\u5974\u5f79');
-  for (const folder of ['mod/herdr-delve', 'test']) {
+  for (const folder of ['mods/herdr-delve', 'test']) {
     for await (const path of new Bun.Glob('**/*').scan({ cwd: root + folder, onlyFiles: true })) {
-      if (folder === 'mod/herdr-delve' && path === 'theme.json') continue;
+      if (folder === 'mods/herdr-delve' && path === 'theme.json') continue;
       const body = await Bun.file(`${root}${folder}/${path}`).text();
       expect(body, `${folder}/${path}`).not.toContain('\u5974\u5f79');
       expect(body, `${folder}/${path}`).not.toContain(hero);

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { Expedition } from '../mod/herdr-delve/host.js';
-import { statusErrorText, statusNarrative } from '../mod/herdr-delve/status-message.js';
-import theme from '../mod/herdr-delve/theme.json';
+import { Expedition } from '../mods/herdr-delve/host.js';
+import { statusErrorText, statusNarrative } from '../mods/herdr-delve/status-message.js';
+import theme from '../mods/herdr-delve/theme.json';
 
 const content = { text: key => key === 'area' ? '荒廢的迴廊' : theme[key] ?? key };
 

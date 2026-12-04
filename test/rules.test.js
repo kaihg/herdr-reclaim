@@ -1,14 +1,14 @@
-import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
-import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
-import { journalRecordText } from '../mod/herdr-delve/journal-reading.js';
-import { routeHints, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
-import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
-import { loadContent } from '../mod/herdr-delve/content.js';
-import table from '../mod/herdr-delve/table.json';
-import theme from '../mod/herdr-delve/theme.json';
-import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mod/herdr-delve/ladder.js';
-import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView, pendingInterventionText, talentNodeLines } from '../mod/herdr-delve/camp-view.js';
-import { hasBuyableTalent } from '../mod/herdr-delve/camp-options.js';
+import { hintRecordText } from '../mods/herdr-delve/hint-message.js';
+import { recordText, sceneMoments } from '../mods/herdr-delve/scene-results.js';
+import { journalRecordText } from '../mods/herdr-delve/journal-reading.js';
+import { routeHints, statusMarkers, statusNarrative } from '../mods/herdr-delve/status-message.js';
+import { createRules, modifierMultiplier, newState } from '../mods/herdr-delve/rules.js';
+import { loadContent } from '../mods/herdr-delve/content.js';
+import table from '../mods/herdr-delve/table.json';
+import theme from '../mods/herdr-delve/theme.json';
+import { difficultyFor, ladderCells, reconcileLadderState, unlocksAfterClear } from '../mods/herdr-delve/ladder.js';
+import { campControls, campPageCommand, campRejectionTarget, campSectionAfter, campView, pendingInterventionText, talentNodeLines } from '../mods/herdr-delve/camp-view.js';
+import { hasBuyableTalent } from '../mods/herdr-delve/camp-options.js';
 
 function load(patch) {
   const copy = structuredClone(table);
@@ -1118,7 +1118,7 @@ test('接縫 A：批次放生尋常特質與同物種同特質重複，只留最
 });
 
 test('接縫 A：批次放生確認於四秒內第二次觸發才送出，逾時重新確認', async () => {
-  const { requestBatchRelease } = await import('../mod/herdr-delve/camp-view.js');
+  const { requestBatchRelease } = await import('../mods/herdr-delve/camp-view.js');
   const view = {};
   expect(requestBatchRelease(view, 100)).toBe(true);
   expect(view.releaseBatchUntil).toBe(4100);

@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { loadContent } from '../mod/herdr-delve/content.js';
-import { ladderCells } from '../mod/herdr-delve/ladder.js';
-import { createRules, newState } from '../mod/herdr-delve/rules.js';
+import { loadContent } from '../mods/herdr-delve/content.js';
+import { ladderCells } from '../mods/herdr-delve/ladder.js';
+import { createRules, newState } from '../mods/herdr-delve/rules.js';
 
 // 接縫 A 不讀時鐘；與宿主的 2 秒行進節拍同單位。
 export const beatsPerHour = 1800;
 export const policies = ['light', 'absent', 'farmer'];
-const readJSON = file => JSON.parse(readFileSync(new URL(`../mod/herdr-delve/${file}.json`, import.meta.url), 'utf8'));
+const readJSON = file => JSON.parse(readFileSync(new URL(`../mods/herdr-delve/${file}.json`, import.meta.url), 'utf8'));
 
 function overlay(base, patch, path) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error(`${path} 需要 JSON 物件`);

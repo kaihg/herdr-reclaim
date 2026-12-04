@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { newState } from '../mod/herdr-delve/rules.js';
+import { newState } from '../mods/herdr-delve/rules.js';
 import { play, simulation } from '../tools/simulation.mjs';
 
 test('局末結算只算給剛結束的格子；營地策略下一拍才花錢，完全不介入則保留', () => {

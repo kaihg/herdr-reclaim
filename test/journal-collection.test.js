@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { collectionEntry } from '../mod/herdr-delve/journal-collection.js';
-import { loadContent } from '../mod/herdr-delve/content.js';
-import { journalZones } from '../mod/herdr-delve/journal.js';
-import table from '../mod/herdr-delve/table.json';
+import { collectionEntry } from '../mods/herdr-delve/journal-collection.js';
+import { loadContent } from '../mods/herdr-delve/content.js';
+import { journalZones } from '../mods/herdr-delve/journal.js';
+import table from '../mods/herdr-delve/table.json';
 
 const content = loadContent(table, { z1g1: '  𠮷星', z1s01: '銀狐' });
 const palette = { appearance: 'dark' };
