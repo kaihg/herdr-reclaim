@@ -113,7 +113,7 @@ function campPage(page, game, narrow, view, t, hasError) {
       out.gap(6);
       const carry = new Set(state.carry), storage = section === 'storage';
       const names = state.storage.filter(ind => carry.has(ind.id)).map(ind => text(ind.sp));
-      out.child(heading(`已選帶出 ${carry.size}／${carryLimit} 隻：${names.join('、')}`));
+      out.child(heading(`已選帶出 ${carry.size}／${carryLimit}：${names.join('、')}`));
       if (storage) {
         out.child(numberText(`倉庫空間 ${state.storage.length}／${storageCapacity}`).text_color(t.muted));
         const batch = v_flex().gap(3);
@@ -287,8 +287,9 @@ function campPage(page, game, narrow, view, t, hasError) {
   };
   const preparation = () => {
     const panel = card(t, narrow);
-    if (run && !section) panel.child(sectionLabel('下一局生效', t));
-    panel.child(heading(`下一局：${prep.destination}`)).child(div().child(`帶出：${prep.party}`));
+    const inRunOverview = run && !section;
+    if (inRunOverview) panel.child(sectionLabel('下一局生效', t));
+    panel.child(heading(inRunOverview ? prep.destination : `下一局：${prep.destination}`)).child(div().child(`帶出：${prep.party}`));
     if (prep.canDepart) panel.child(commandControl(div().id('depart'), 'depart', '出發', dispatchCommand, t, { kind: 'primary' }));
     return panel;
   };
