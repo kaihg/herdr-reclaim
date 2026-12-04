@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readContent } from '../mod/herdr-delve/content.js';
@@ -60,6 +60,23 @@ test('64 像素磚與 8 像素飾條補償 zoom，不因視窗縮放偏離原尺
 });
 
 const denied = () => { throw new TypeError('path is outside every granted read root'); };
+
+test('出貨包的場景與肖像在實檔和清單模式下皆可解析，切換配色不換圖', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'delve-release-'));
+  try {
+    await symlink(join(import.meta.dir, '../mod'), join(home, 'mods'));
+    const roles = ['scene-camp', 'scene-z1a1', 'scene-z1a2', 'scene-z1a3', 'scene-z1a4',
+      'portrait-hero', 'portrait-z1g1', 'portrait-z1g2', 'portrait-z1g3', 'portrait-z1g4'];
+    for (const list of [readdir, denied]) {
+      const { art } = await readContent({ appHome: () => home, readTextFile: p => readFile(p, 'utf8'), readdir: list });
+      for (const role of roles) {
+        const path = `mods/herdr-delve/art/default/v1/${role}.png`;
+        expect(art(role, { appearance: 'dark' })).toBe(path);
+        expect(art(role, { appearance: 'light' })).toBe(path);
+      }
+    }
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
 
 test('受限的 app home 依版本清單：圖示可用、未列出的磚與跨目錄路徑皆省略', () =>
   withPack({ art: 'other' }, ['camp-next.svg'], ({ art }) => {
