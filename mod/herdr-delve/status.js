@@ -48,7 +48,7 @@ export function statusLine(view, colors) {
   if (model.mode) {
     const camp = model.mode === 'camp';
     row.child(h_flex().flex_none().items_center().child(focusButton(camp ? 'depart' : 'openCampFromStatus',
-      camp ? '出發 ›' : '營地', dispatch, colors, camp ? 'primary' : 'secondary', camp && Boolean(game.pendingIntervention))));
+      camp ? '出發' : '營地', dispatch, colors, camp ? 'primary' : 'secondary', camp && Boolean(game.pendingIntervention))));
   }
   return row;
 }
