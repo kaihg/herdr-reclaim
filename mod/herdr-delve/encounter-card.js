@@ -18,13 +18,18 @@ function appendPortrait(row, path, name, repaint, cx, t) {
   }
 }
 
-export function encounterCard(unit, trait, lock, content, t, { narrow, shortScene: compact, artRepaint }, cx) {
+export function encounterCard(unit, trait, lock, content, t, { narrow, shortScene: compact, artRepaint }, cx, marching = false) {
   const down = unit.hp <= 0;
   const color = down ? t.muted : t.foreground;
   const tint = unit.side === 'ally' ? t.ansi2 : t.ansi1;
   const tile = card(t, narrow).flex_row().items_center().bg(t.surface)
     .px(compact ? 2 : 6).py(compact ? 0 : 3).gap(compact ? 2 : 5).text_size(13).text_color(color);
-  if (unit.gatekeeper) tile.border_color(t.ansi1);
+  if (unit.gatekeeper) {
+    // Animate only the outline; the portrait, health and name remain at full contrast.
+    if (marching && !down) tile.relative().child(div().absolute().inset_0().rounded(4).border_1()
+      .border_color(t.ansi1).loop('opacity', { from: 0.75, to: 1, period: 1600 }));
+    else tile.border_color(t.ansi1);
+  }
   const name = content.text(unit.sp);
   // In short fights, reserve portrait height for the gatekeeper so the action stays on screen.
   if (!compact || unit.gatekeeper) appendPortrait(tile, content.art(`portrait-${unit.sp}`, t), name, artRepaint, cx, t);

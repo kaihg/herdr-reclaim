@@ -83,6 +83,12 @@ export function recordText(game, event) {
   }
 }
 
+// Pinning includes setbacks and level gains. Reserve the accent for rewards.
+export function accentResult(row) {
+  return !!(row.captures?.length || row.kind === 'modifiersUnlocked' ||
+    (row.kind === 'end' && (row.outcome === 'clear' || (row.unlocked && row.nextCell))));
+}
+
 export function importantRecord(row) {
   return !!(row.level || row.gatekeeper || row.captures?.length || row.kind === 'supply' ||
     (row.kind === 'end' && (row.outcome === 'clear' || row.outcome === 'death')));
@@ -94,15 +100,16 @@ export function sceneMoments(game) {
   const { run } = game.state, text = game.content.text;
   const action = run && !game.readOnly && !game.resting ? actionText(game) : '';
   const capture = run?.cur?.captures?.at(-1);
-  if (capture) return { action, live: captureText(text, capture) };
+  if (capture) return { action, live: captureText(text, capture), liveCapture: true };
   let betweenSteps = !!run && !run.cur;
   for (let i = game.records.length - 1; i >= 0; i--) {
     const row = game.records[i];
     if (importantRecord(row)) {
       const live = [];
-      if (betweenSteps && row.kind !== 'end' && row.captures?.length) live.push(captureText(text, row.captures[0]));
+      const liveCapture = betweenSteps && row.kind !== 'end' && !!row.captures?.length;
+      if (liveCapture) live.push(captureText(text, row.captures[0]));
       if (betweenSteps && row.level) live.push(phrase(text, 'levelUp', { level: row.level }));
-      return { action, pinned: row, title: betweenSteps && !game.resting ? outcomeTitle(game, row) : '', live: live.join('；') };
+      return { action, pinned: row, title: betweenSteps && !game.resting ? outcomeTitle(game, row) : '', live: live.join('；'), liveCapture };
     }
     if (['win', 'wipe', 'flee', 'search', 'end'].includes(row.kind)) betweenSteps = false;
   }

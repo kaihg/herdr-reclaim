@@ -4,7 +4,7 @@ import { journalZones, loreCode } from './journal.js';
 import { collectionEntry } from './journal-collection.js';
 import { rasterSize } from './theme-art.js';
 import { recordWindows } from './record-window.js';
-import { importantRecord, recordText } from './scene-results.js';
+import { accentResult, importantRecord, recordText } from './scene-results.js';
 import { pageTitle } from './theme-text.js';
 import { amountText } from './camp-options.js';
 import { card, commandControl, commandLink, heading, numberText, sectionLabel } from './ui-kit.js';
@@ -13,8 +13,8 @@ import { sections, summaryCounts } from './journal-reading.js';
 const outcomes = { retreat: ['撤退', 'ansi3'], death: ['死亡', 'ansi1'], clear: ['通關', 'ansi2'] };
 const pageSize = 12;
 
-export function importantLine(value, t) {
-  return div().text_color(t.accent).child(value);
+export function recordLine(value, event, t) {
+  return div().text_color(accentResult(event) ? t.accent : t.foreground).child(value);
 }
 
 function collectionMark(initial, portrait, size, repaint, cx, t) {
@@ -80,7 +80,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
       if (event.kind === 'composition') block.child(sectionLabel('進入區域', t));
       else if (event.kind === 'end') block.child(heading('局末結算'));
       else if (event.kind === 'win' || event.kind === 'wipe' || event.kind === 'flee') result = `遭遇結果｜${result}`;
-      block.child(importantRecord(event) ? importantLine(`重要結果｜${result}`, t) : div().child(result));
+      block.child(recordLine(importantRecord(event) ? `重要結果｜${result}` : result, event, t));
       list.child(block);
     }
     page.child(list);

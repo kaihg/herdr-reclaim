@@ -21,7 +21,7 @@ export const numberText = value => div().font_family('JetBrains Mono').child(val
 export function commandControl(el, command, label, dispatch, t, { kind = 'secondary', disabled = false, muted = false } = {}) {
   el.self_start().text_size(13);
   if (kind === 'link') {
-    el.px(2).py(1).text_color(t.accent);
+    el.px(2).py(1).text_color(t.foreground);
     if (!label.endsWith('›')) label += ' ›';
   } else {
     const solid = kind === 'primary' && !disabled;
@@ -36,7 +36,8 @@ export function commandControl(el, command, label, dispatch, t, { kind = 'second
 }
 
 export function commandLink(command, label, dispatch, t, selected = false) {
-  return commandControl(div().id(command), command, selected ? `✓ ${label}` : label, dispatch, t, { kind: 'link' });
+  const link = commandControl(div().id(command), command, selected ? `✓ ${label}` : label, dispatch, t, { kind: 'link' });
+  return selected ? link.text_color(t.accent) : link;
 }
 
 export function focusButton(command, label, dispatch, t, kind = 'secondary', disabled = false) {

@@ -1,5 +1,5 @@
 import { currentAlly, healthText, hpRatio, hpText, stepText } from '../mod/herdr-delve/scene-info.js';
-import { sceneMoments } from '../mod/herdr-delve/scene-results.js';
+import { accentResult, importantRecord, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { sceneNarrative, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import { createRules, newState } from '../mod/herdr-delve/rules.js';
@@ -8,6 +8,13 @@ import theme from '../mod/herdr-delve/theme.json';
 
 const content = loadContent(table, theme);
 const rules = createRules(content);
+
+test('#122 置頂和獎勵分開：失利與升級不搶色，捕捉、通關、解鎖即使沒有置頂也保留重點', () => {
+  const colors = rows => rows.map(row => [importantRecord(row), accentResult(row)]);
+  expect(colors([{ kind: 'end', outcome: 'death' }, { kind: 'search', level: 2 }, { kind: 'supply' },
+    { kind: 'win', captures: [{ sp: 'z1s01' }] }, { kind: 'end', outcome: 'clear' }, { kind: 'modifiersUnlocked' }]))
+    .toEqual([[true, false], [true, false], [true, false], [true, true], [true, true], [false, true]]);
+});
 
 test.each([[50, 1], [1, 0.02], [0, 0], [60, 1], [0.1, 0.002]])(
   '#111 血量 %f／50：血條依未取整的比例填滿且不超出槽', (hp, ratio) => {
