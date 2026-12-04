@@ -427,7 +427,8 @@ export class Expedition {
         const { state, events } = this.rules.advance(this.state, input);
         this.state = state;
         for (const event of events) {
-          if (event.type === 'action') this.action = event;
+          // Only toggling a current companion's lock speaks on the scene; camp replies stay on their rows.
+          if (event.type === 'action' && (event.code === 'lock' || event.code === 'unlock')) this.action = event;
           if (event.type === 'hintSeen') this.clearBadge();
           if (event.type === 'reject') this.setRejection(event, now);
           if (event.type === 'record' && event.kind === 'hint') this.showBadge();

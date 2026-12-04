@@ -118,7 +118,7 @@
   "unlockRecord": "已解鎖下一格：{cell}",
   "modsUnlocked": "首次通關難度階梯第一格，修飾已開放",
   "flee": "{area}・第 {step} 步：纏鬥超過上限，怪物離開，沒有收穫",
-  "setCell": "下一局的路線已標在地圖上。",
+  "setCell": "已改選下一局。",
   "setMods": "下一局的修飾已選定。",
   "setCarry": "帶出名單已改好。",
   "buyTalent": "學會了新的天賦。",

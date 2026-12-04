@@ -764,7 +764,44 @@ test('鎖定操作經共享介入佇列套用並存檔', async () => {
   expect(h.state.run.team[0].locked).toBe(false);
   expect(h.pendingIntervention).toBeNull();
   expect(JSON.parse(s.files.get(save)).state.run.team[0].locked).toBe(false);
+  const target = theme[table.starter.species];
+  expect(sceneMoments(h).action).toBe(theme.unlock.replace('{target}', target));
+  h.intervene('lock:1'); await s.tick();
+  expect(sceneMoments(h).action).toBe(theme.lock.replace('{target}', target));
 });
+test('#129 接縫 B：局中營地回饋留在操作列，不覆蓋搜索動作或存檔', async () => {
+  const s = sandbox(), state = newState(129, table);
+  state.unlocked.push('z1:nightmare');
+  state.cleared.push('z1:normal');
+  state.currency = table.talents.supply[0].currency;
+  state.storage.push({ ...state.storage[0], id: 2 }, { ...state.storage[0], id: 3 });
+  s.files.set(save, JSON.stringify({ state }));
+  const h = await s.open();
+  await h.depart(); await s.tick();
+  const search = sceneMoments(h).action, action = h.action;
+  expect(search).toBe(theme.survey.replace('{hero}', theme.hero));
+  for (const [input, row] of [
+    ['setCell:z1:nightmare', 'setCell:z1:nightmare'],
+    ['setMods:noScroll', 'setMods:noScroll'],
+    ['setCarry:2', 'setCarry:2'],
+    ['keep:1', 'keep:1'], ['keep:1', 'keep:1'],
+    ['release:1', 'release:1'], ['releaseBatch', 'releaseBatch'],
+    ['buyTalent:supply', 'buyTalent:supply:0'],
+  ]) {
+    expect(h.intervene(input)).toBe(true);
+    expect(h.runtime.campReceipt).toMatchObject({ row, phase: 'pending' });
+    await s.tick();
+    expect(h.runtime.campReceipt).toMatchObject({ row, phase: 'success' });
+    expect(sceneMoments(h).action).toBe(search);
+    expect(JSON.parse(s.files.get(save)).action).toEqual(action);
+  }
+  h.intervene('release:2'); await s.tick();
+  expect(feedbackAt(h, 'release:2', s.world.time)).toContain('不能放生');
+  expect(sceneMoments(h).action).toBe(search);
+  await s.tick();
+  expect(h.action.code).toBe(table.search.actions[1]);
+});
+
 test('接縫 B：營地格子選擇排隊，套用後只修改下一局配置', async () => {
   const s = sandbox(), h = await s.open();
   h.state.unlocked.push('z1:nightmare');
