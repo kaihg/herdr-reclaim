@@ -1,6 +1,6 @@
-import { currentAlly, healthText, hpRatio, hpText, stepText } from '../mod/herdr-delve/scene-info.js';
+import { currentAlly, healthText, hpRatio, hpText, retreatBooking, showWorkHint, stepText } from '../mod/herdr-delve/scene-info.js';
 import { accentResult, importantRecord, sceneMoments } from '../mod/herdr-delve/scene-results.js';
-import { sceneNarrative, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { gameScene, restMarker, sceneNarrative, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import { createRules, newState } from '../mod/herdr-delve/rules.js';
 import table from '../mod/herdr-delve/table.json';
@@ -68,6 +68,52 @@ test('#101 接縫 A：預告僅限未進場；進場顯示守門者，等待介�
   const game = { state: entered, content, pendingIntervention: 'retreat' };
   expect(sceneNarrative(game)).toBe(`守門者${content.text(area.gatekeeper)}擋住去路`);
   expect(statusNarrative(game)).toContain('撤退');
+});
+
+test('#126 守門者前可預約；遭遇中只處理已有預約，取消後不撤退', () => {
+  const state = rules.advance(newState(126, table), 'depart').state;
+  state.run.step = content.areas[state.run.area].steps;
+  const entered = rules.advance(state, 'beat').state;
+  expect(retreatBooking(entered.run, true)).toBeNull();
+  const reserve = retreatBooking(state.run, false);
+  const booked = rules.advance(state, reserve.command).state;
+  expect(retreatBooking(booked.run, true).notice).toBe('已預約：下一位守門者前撤退');
+  expect(rules.advance(booked, 'beat').state.run).toBeNull();
+  // A save or another command source may have already booked inside the encounter.
+  const midFight = rules.advance(entered, reserve.command).state;
+  expect(retreatBooking(midFight.run, true).notice).toBe('已預約：恢復行進後撤退');
+  const cancel = retreatBooking(midFight.run, false);
+  expect(cancel.notice).toBe('已預約：下個動作撤退');
+  expect(rules.advance(midFight, 'beat').state.run).toBeNull();
+  const kept = rules.advance(midFight, cancel.command).state;
+  expect(rules.advance(kept, 'beat').state.run.cur.kind).toBe('fight');
+});
+
+test('#126 步間及搜索歇息保留場景；狀態列改說所在地，畫面不印動作', () => {
+  const start = rules.advance(newState(126, table), 'depart').state;
+  start.run.plan[0] = 'search';
+  const search = rules.advance(start, 'beat').state;
+  const scenes = [];
+  for (const state of [start, search]) {
+    const game = { state, content, records: [] };
+    const moving = gameScene(game);
+    game.resting = true;
+    scenes.push(gameScene(game));
+    expect([gameScene(game), restMarker(game), sceneMoments(game).action]).toEqual([moving, '☾ 歇息', '']);
+    expect(statusNarrative(game)).toBe(`隊伍在${content.text(state.run.area)}歇息`);
+  }
+  expect(scenes).toEqual([`${theme.hero}提燈走進${theme.z1a1}`, `${theme.hero}在${theme.z1a1}翻找瓦礫`]);
+});
+
+test('#126 教學在首次停留可反覆重繪，離開、再歇息或重開均不重教', () => {
+  const data = new Map(), view = {};
+  const storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v) };
+  expect(showWorkHint(view, storage, false)).toBe(false);
+  expect(showWorkHint(view, storage, 'camp')).toBe(true);
+  expect(showWorkHint(view, storage, 'camp')).toBe(true);
+  expect(showWorkHint(view, storage, false)).toBe(false);
+  expect(showWorkHint(view, storage, 'rest')).toBe(false);
+  expect(showWorkHint({}, storage, 'camp')).toBe(false);
 });
 
 test('#101 接縫 A：先選多人再改只帶一隻，待發名單等於真正出發的隊伍', () => {

@@ -30,6 +30,26 @@ export function stepText(run, area, text) {
   return `第 ${run.step}／${area.steps} 步`;
 }
 
+export function retreatBooking(run, resting) {
+  if (!run) return null;
+  const gate = run.cur?.units?.some(unit => unit.side === 'enemy' && unit.gatekeeper);
+  if (run.pendingRetreat) {
+    const timing = !gate ? '下一位守門者前撤退' : resting ? '恢復行進後撤退' : '下個動作撤退';
+    return { command: 'cancelRetreat', label: '取消預約', notice: `已預約：${timing}` };
+  }
+  return gate ? null : { command: 'reserveRetreat', label: '預約守門者前撤退' };
+}
+
+// Keep the lesson readable for its first visit, not merely its first frame.
+export function showWorkHint(view, storage, occasion) {
+  if (view.workHintOccasion !== occasion) {
+    view.workHintOccasion = occasion;
+    view.workHintVisible = !!occasion && !storage.getItem('workHintSeen');
+    if (view.workHintVisible) storage.setItem('workHintSeen', '1');
+  }
+  return view.workHintVisible;
+}
+
 const detailsCommand = 'toggleDetails';
 
 export function sceneDetailsButton(view, button) {

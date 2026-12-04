@@ -1,7 +1,7 @@
 import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
 import { journalRecordText } from '../mod/herdr-delve/journal-reading.js';
-import { routeHintSummary, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { routeHints, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
@@ -1675,8 +1675,14 @@ test('AC96 UI 純函式：卡關與重刷標記在營地、行進與歇息持續
   game.state.run = { cell: 'z1:normal', area: 'z1a1', step: 2, cur: null };
   expect([statusNarrative(game), statusMarkers(game)]).toEqual([`${shipped.text('hero')}提燈走進${shipped.text('z1a1')}`, '⚑ 卡關 ↻ 重刷']);
   game.resting = true;
-  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`☾ 隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關 ↻ 重刷']);
-  expect(routeHintSummary(game.state)).toBe('⚑ 這幾局都沒能走得更遠。想換夥伴，可到營地調整帶出。　↻ 隊伍會繼續探索已通關的地方。想往前走，可在營地查看前線。');
+  expect([statusNarrative(game), statusMarkers(game)]).toEqual([`隊伍在${shipped.text('z1a1')}歇息`, '⚑ 卡關 ↻ 重刷']);
+  const hints = [...routeHints(game.state)];
+  expect(hints.map(h => [shipped.text(h.mark), h.label])).toEqual([['⚑ 卡關', '調整帶出'], ['↻ 重刷', '查看前線']]);
+  for (const [i, section] of ['carry', 'next'].entries()) {
+    const scene = { campPage: false };
+    expect(campPageCommand(scene, hints[i].command)).toBe(true);
+    expect(scene).toMatchObject({ campPage: true, campSection: section });
+  }
 });
 test('#100 接縫 A：同場連續出手維持敵名，從步間進入遭遇才換句', () => {
   const { rules, state } = battle({ skills: ['heavy', 'combo', 'sweep'] });

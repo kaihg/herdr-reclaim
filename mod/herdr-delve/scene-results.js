@@ -109,7 +109,7 @@ export function sceneMoments(game) {
       const liveCapture = betweenSteps && row.kind !== 'end' && !!row.captures?.length;
       if (liveCapture) live.push(captureText(text, row.captures[0]));
       if (betweenSteps && row.level) live.push(phrase(text, 'levelUp', { level: row.level }));
-      return { action, pinned: row, title: betweenSteps && !game.resting ? outcomeTitle(game, row) : '', live: live.join('；'), liveCapture };
+      return { action, pinned: row, title: betweenSteps ? outcomeTitle(game, row) : '', live: live.join('；'), liveCapture };
     }
     if (['win', 'wipe', 'flee', 'search', 'end'].includes(row.kind)) betweenSteps = false;
   }

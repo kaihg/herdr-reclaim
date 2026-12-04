@@ -145,6 +145,7 @@ export function campPageCommand(view, command) {
   if (sectionCommand) {
     const section = sectionCommand[1];
     if (!campSections.has(section)) return false;
+    view.campPage = true;
     view.releaseBatchUntil = 0;
     view.campSection = campSectionAfter(view.campSection, 'select', section);
     if (section === 'next') {

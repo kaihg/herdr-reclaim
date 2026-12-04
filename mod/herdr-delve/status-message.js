@@ -21,17 +21,18 @@ export function blockedNarrative(game) {
 export function gameScene(game) {
   const { state, content, rules } = game;
   if (game.readOnly) return `存檔中的隊伍在${state.run ? content.text(state.run.area) : '營地'}。`;
-  if (game.pendingIntervention === 'depart') return '已準備出發，有工作進行時就會啟程。';
-  if (state.run) return game.resting ? '隊伍在這裡歇息。有工作進行時會從這裡繼續。' : sceneNarrative(game);
-  const party = rules.departureParty(state).map(ind => content.text(ind.sp)).join('、');
-  return `在營地，等你出發。這次會和${party}前往${content.text(rules.departureArea(state.cell))}。`;
+  if (game.pendingIntervention === 'depart') return content.text('statusReady');
+  if (state.run) return sceneNarrative(game);
+  return `前往${content.text(rules.departureArea(state.cell))}`;
 }
 
-export function routeHintSummary(state) {
-  return [
-    state?.stuck?.on ? '⚑ 這幾局都沒能走得更遠。想換夥伴，可到營地調整帶出。' : '',
-    state?.farm?.on ? `↻ ${state.run ? '隊伍會繼續探索已通關的地方' : '下次仍會走這條路'}。想往前走，可在營地查看前線。` : '',
-  ].filter(Boolean).join('　');
+export function restMarker(game) {
+  return game.state.run && game.resting && !game.readOnly ? '☾ 歇息' : '';
+}
+
+export function* routeHints(state) {
+  if (state.stuck?.on) yield { mark: 'stuckMark', command: 'campSection:carry', label: '調整帶出' };
+  if (state.farm?.on) yield { mark: 'farmMark', command: 'campSection:next', label: '查看前線' };
 }
 
 export function statusMarkers(game) {
@@ -47,6 +48,10 @@ export function statusNarrative(game, capacity = 28) {
   if (!game?.state || !game.content) return '正在翻開冒險紀錄…';
   const pending = game.pendingIntervention;
   if (pending && pending !== 'depart' && pending !== 'hintSeen') return pendingInterventionText(pending);
+  const run = game.state.run;
+  if (game.resting && run && run.cur?.kind !== 'fight') {
+    return phrase(game.content.text, 'statusRest', { area: game.content.text(run.area) });
+  }
   return sceneNarrative(game, capacity);
 }
 
@@ -56,7 +61,6 @@ export function sceneNarrative(game, capacity = Infinity) {
   if (game.pendingIntervention === 'depart') return text('statusReady');
   if (!run) return phrase(text, 'statusCamp');
   const area = text(run.area);
-  if (game.resting) return phrase(text, 'statusRest', { area });
   if (run.supply) return text('statusSupply');
   if (run.cur?.kind === 'fight') {
     const units = run.cur.units;

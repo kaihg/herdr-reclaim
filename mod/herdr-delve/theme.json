@@ -103,7 +103,7 @@
   "statusEnemyShort": "遇{enemy}",
   "statusGate": "守門者{enemy}擋住去路",
   "statusGateShort": "守門者{enemy}",
-  "statusRest": "☾ 隊伍在{area}歇息",
+  "statusRest": "隊伍在{area}歇息",
   "statusSupply": "用了回城卷，隊伍正在補給",
   "statusBlocked": "冒險暫時無法開啟 ›",
   "stuckMark": "⚑ 卡關",

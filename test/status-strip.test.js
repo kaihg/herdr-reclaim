@@ -28,6 +28,9 @@ test('#120 長遭遇句先拿回進度空間，再短句保住敵名；等待與
   expect(justFits.sentence).toBe(full);
   const short = statusStrip(game, 14 * (enemy.length + 1));
   expect(short.sentence).toBe(`遇${enemy}`);
+  game.resting = true;
+  expect(statusStrip(game, full.length * 14)).toMatchObject({ mode: 'rest', sentence: full, segments: 0 });
+  expect(statusStrip(game, 14 * (enemy.length + 1)).sentence).toBe(`遇${enemy}`);
   game.pendingIntervention = 'reserveRetreat';
   expect(statusStrip(game, 180).sentence).toBe('⏳ 正在預約撤退…');
   expect(statusMarkers(game)).toBe('⚑ 卡關 ↻ 重刷');
@@ -39,7 +42,9 @@ test('#120 模式只隨隊伍切換；營地待出發與受阻都不顯示局中
   game.resting = true;
   const resting = statusStrip(game, 365);
   expect(resting.mode).toBe('rest');
-  expect(resting.sentence).toBe('隊伍在乙歇息'); // the moon is now in the leading icon slot
+  expect(resting.sentence).toBe('隊伍在乙歇息');
+  game.state.run.cur = { kind: 'fight', units: [{ side: 'enemy', sp: '屠夫', gatekeeper: true }] };
+  expect(statusStrip(game, 365)).toMatchObject({ mode: 'rest', sentence: '守門者屠夫擋住去路' });
   game.state.run = null;
   game.pendingIntervention = 'depart';
   const camp = statusStrip(game, 365);

@@ -4,7 +4,7 @@ import { Expedition } from '../mod/herdr-delve/host.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
 import table from '../mod/herdr-delve/table.json';
 import theme from '../mod/herdr-delve/theme.json';
-import { blockedNarrative, gameScene, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
+import { blockedNarrative, gameScene, restMarker, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { feedbackAt } from '../mod/herdr-delve/camp-feedback.js';
 import { carryOption } from '../mod/herdr-delve/camp-options.js';
 import { sceneDetailsButton, scenePageCommand } from '../mod/herdr-delve/scene-info.js';
@@ -78,17 +78,19 @@ test('#111 接縫 B：捕捉當拍與下一拍皆有動作；同場捕捉另列�
   s.world.agents = [];
   for (let i = 0; i < 4; i++) await s.tick();
   expect(sceneMoments(game).action).toBe('');
+  expect([gameScene(game), restMarker(game), statusNarrative(game)]).toEqual([status, '☾ 歇息', status]);
 });
 
 test('#103 接縫 B：待發名單與地點來自下局，工作開始才離營，歇息仍可撤退', async () => {
   const s = sandbox(), h = await s.open();
   s.world.agents = [];
-  expect(gameScene(h)).toBe(`在營地，等你出發。這次會和${theme[table.starter.species]}前往${theme[table.startArea]}。`);
+  expect([gameScene(h), campPreparation(h).party]).toEqual([`前往${theme[table.startArea]}`, theme[table.starter.species]]);
   h.intervene('depart'); await s.tick();
-  expect(gameScene(h)).toBe('已準備出發，有工作進行時就會啟程。');
+  expect(gameScene(h)).toBe('準備出發，等工作開始');
   s.world.agents = [root]; await s.tick();
+  const scene = gameScene(h);
   s.world.agents = []; for (let i = 0; i < 4; i++) await s.tick();
-  expect(gameScene(h)).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+  expect([gameScene(h), restMarker(h)]).toEqual([scene, '☾ 歇息']);
   h.intervene('retreat'); await s.tick(); expect(h.state.run).toBeNull();
 });
 
@@ -364,7 +366,7 @@ test('#124 接縫 B：最後一份工作停止滿五秒，兩份畫面各自重�
   const position = status.state.run;
   const views = [status, page].map((game, i) => {
     let pending;
-    const draw = i ? () => gameScene(game) : () => statusNarrative(game);
+    const draw = i ? () => [gameScene(game), restMarker(game)] : () => statusNarrative(game);
     const view = { text: draw(), paints: 0 };
     view.liveChange = () => game.observeRest((ms, change) => {
       pending = { at: s.world.time + ms, change };
@@ -378,6 +380,7 @@ test('#124 接縫 B：最後一份工作停止滿五秒，兩份畫面各自重�
     };
     return view;
   });
+  const scene = views[1].text[0];
   const sample = () => views.forEach(v => v.liveChange());
   const flush = () => views.forEach(v => v.flush());
   s.world.agents = [{ ...root, status: 'done' }];
@@ -392,7 +395,7 @@ test('#124 接縫 B：最後一份工作停止滿五秒，兩份畫面各自重�
   s.world.time++; flush();
   expect(views.map(v => v.paints)).toEqual([1, 1]);
   expect(views[0].text).toContain('歇息');
-  expect(views[1].text).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+  expect(views[1].text).toEqual([scene, '☾ 歇息']);
   expect(status.state.run).toBe(position);
   expect(page.state.run).toBe(position);
 });
@@ -418,9 +421,10 @@ test('#124 接縫 B：兩份畫面錯開取得同一停工回報時，以最後�
     v.host = host;
     return v;
   }
-  const owner = await view(statusNarrative), follower = await view(gameScene);
+  const owner = await view(statusNarrative), follower = await view(game => [gameScene(game), restMarker(game)].join(' '));
   owner.host.depart(); s.world.time += 2000; await owner.beat(); await follower.beat();
   const displays = [owner, follower];
+  const scene = gameScene(follower.host);
   for (let cycle = 1; cycle <= 2; cycle++) {
     for (const v of displays) { v.agents = [root, { ...root, address: 't2' }]; v.render(); }
     expect(displays.every(v => !v.text.includes('歇息'))).toBe(true);
@@ -435,7 +439,7 @@ test('#124 接縫 B：兩份畫面錯開取得同一停工回報時，以最後�
     s.world.time++; displays.forEach(v => v.flush());
     expect(displays.map(v => v.paints)).toEqual([cycle, cycle]);
     expect(owner.text).toContain('歇息');
-    expect(follower.text).toBe('隊伍在這裡歇息。有工作進行時會從這裡繼續。');
+    expect(follower.text).toBe(`${scene} ☾ 歇息`);
   }
 });
 
@@ -448,11 +452,11 @@ test('#124 接縫 B：工作終端消失時，不借用其他終端舊的停止�
   await s.tick();
   s.world.agents = [{ ...root, status: 'idle', since: s.world.time - 10000 }];
   await s.tick();
-  expect(gameScene(h)).not.toContain('歇息');
+  expect(restMarker(h)).toBe('');
   s.world.time += 4999; h.observeRest();
-  expect(gameScene(h)).not.toContain('歇息');
+  expect(restMarker(h)).toBe('');
   s.world.time++; h.observeRest();
-  expect(gameScene(h)).toContain('歇息');
+  expect(restMarker(h)).toBe('☾ 歇息');
 });
 
 const child = (address, parent, status = 'working', state = 'live') => ({ address, parent, status, state });

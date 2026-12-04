@@ -24,7 +24,7 @@ test('#100 待發、等工作、歇息各指出不同的下一步', () => {
   game.state.run = { area: 'area', cur: null };
   expect(statusNarrative(game)).toBe(`${theme.hero}提燈走進荒廢的迴廊`);
   game.resting = true;
-  expect(statusNarrative(game)).toBe('☾ 隊伍在荒廢的迴廊歇息');
+  expect(statusNarrative(game)).toBe('隊伍在荒廢的迴廊歇息');
 });
 
 test('#100 具名事件優先；隨從在前也顯示守門者，窄句保留完整敵名', () => {
@@ -36,12 +36,15 @@ test('#100 具名事件優先；隨從在前也顯示守門者，窄句保留完
   expect(statusNarrative(game, 14)).toBe(`遇${name}`);
   run.cur.units.push({ side: 'enemy', gatekeeper: true, sp: '守夜人' });
   expect(statusNarrative(game)).toBe('守門者守夜人擋住去路');
+  game.resting = true;
+  expect(statusNarrative(game)).toBe('守門者守夜人擋住去路');
+  game.resting = false;
   run.cur = { kind: 'search' };
   expect(statusNarrative(game)).toBe(`${theme.hero}在荒廢的迴廊翻找瓦礫`);
   run.supply = 2;
   expect(statusNarrative(game)).toBe('用了回城卷，隊伍正在補給');
   game.resting = true;
-  expect(statusNarrative(game)).toBe('☾ 隊伍在荒廢的迴廊歇息');
+  expect(statusNarrative(game)).toBe('隊伍在荒廢的迴廊歇息');
 });
 
 test('AC2 狀態列敘事：顯示待生效句型', () => {

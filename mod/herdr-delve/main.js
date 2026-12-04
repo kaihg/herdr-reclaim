@@ -11,8 +11,8 @@ import { branchNames, materialNeeds, talentEffect, talentPrice } from './talent-
 import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
-import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from './status-message.js';
-import { currentAlly, healthText, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
+import { blockedNarrative, gameScene, restMarker, routeHints, statusErrorText } from './status-message.js';
+import { currentAlly, healthText, hpText, retreatBooking, sceneDetailsButton, scenePageCommand, showWorkHint, stepText } from './scene-info.js';
 import { encounterCard } from './encounter-card.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { routeOverview } from './ladder-view.js';
@@ -212,10 +212,11 @@ function campPage(page, game, narrow, view, t, hasError) {
       return out;
     }
     if (section === 'mods') {
-      if (run) {
-        const cmd = run.pendingRetreat ? 'cancelRetreat' : 'reserveRetreat';
-        out.child(control(cmd, run.pendingRetreat ? '已預約：到下一位守門者前撤退・取消預約' : '預約到下一位守門者前撤退'));
-        if (game.pendingIntervention === cmd) out.child(waitingLine(pendingInterventionText(cmd)).text_color(t.muted));
+      const booking = retreatBooking(run, game.resting);
+      if (booking) {
+        if (booking.notice) out.child(div().text_color(t.muted).child(booking.notice));
+        out.child(control(booking.command, booking.label));
+        if (game.pendingIntervention === booking.command) out.child(waitingLine(pendingInterventionText(booking.command)).text_color(t.muted));
       }
       if (run) out.child(sectionLabel('下一局生效', t));
       const modsFull = modifiers.length >= maxSelected;
@@ -380,7 +381,7 @@ export default class Delve extends View {
     const g = this.game;
     const error = statusErrorText(g);
     const t = /** @type {Record<string, import('gpui-kit').Color>} */ (theme());
-    appWindow(); // Subscribe to visibility changes; expired rejection still forces a repaint.
+    const visible = appWindow()?.visible;
     const root = v_flex().id('delve').size_full().items_center().bg(t.canvas)
       .on_size_change((size, sizeCx) => {
         const narrow = size.width < 560;
@@ -416,7 +417,10 @@ export default class Delve extends View {
     const run = g.state?.run;
     const campActions = campControls(g.state);
     const text = g.content.text;
-    if (appWindow()?.visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
+    if (visible && g.state.hintUnseen && !g.pendingIntervention) dispatchCommand('hintSeen');
+    const occasion = visible && !error && !this.campPage && !this.journal && !g.pendingIntervention
+      && (run ? g.resting && 'rest' : 'camp');
+    const teachWork = showWorkHint(this, localStorage, occasion);
     if (this.journal) return root.child(renderJournal(page, g, this, t, dispatchCommand, cellTitle, cx));
     if (this.campPage) {
       if (this.releaseBatchUntil > Date.now() && this.releaseBatchTimer !== this.releaseBatchUntil) {
@@ -449,34 +453,38 @@ export default class Delve extends View {
     const scene = panel();
     const titleText = (!g.readOnly && moment.title) || gameScene(g);
     const title = heading(!error && g.pendingIntervention === 'depart' ? waitingLine(titleText) : titleText);
-    const label = sectionLabel('場景', t);
-    if (compactFight) scene.child(row().child(label).child(title));
-    else {
-      scene.child(label);
+    if (!compactFight) {
       const band = sceneBand(this, run, g.content.art, t, cx);
       if (band) scene.child(band);
-      scene.child(title);
     }
+    const marker = restMarker(g);
+    scene.child(marker ? row().child(title).child(note(marker)) : title);
     if (live && !fight) scene.child(live);
     if (run) scene.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
-      scene.child(note(cellTitle(g, activeCell)));
-      if (!g.readOnly && !g.state.summaries?.length && !g.pendingIntervention) scene.child(note('herdr 裡有代理程式正在工作時，隊伍才會行進。'));
+      scene.child(note(`帶出：${campPreparation(g).party}`));
     }
-    const hints = routeHintSummary(g.state);
-    if (hints) scene.child(note(hints));
+    const workHint = 'herdr 裡有代理程式工作時，隊伍會繼續行進。';
+    if (teachWork) scene.child(note(workHint));
+    for (const hint of routeHints(g.state)) {
+      scene.child(row().child(note(text(hint.mark)))
+        .child(focusButton(hint.command, hint.label, dispatchCommand, t, 'link')));
+    }
     const overview = () => routeOverview(g, narrow, t);
     if (!narrow) scene.child(overview());
     page.child(scene);
-    const controls = row().child(sectionLabel('操作', t));
+    const controls = row();
     if (run) controls.child(numberText(`回城卷剩 ${run.scrolls} 張`));
     if (campActions.departure) controls.child(button('depart', '出發', true));
     if (campActions.campPage) controls.child(button('openCamp', '開啟營地頁'));
     if (run) controls.child(button('retreat', '撤退'));
     const actions = panel().child(controls);
-    const booking = run && (run.pendingRetreat
-      ? row().child(note('已預約：到下一位守門者前撤退')).child(button('cancelRetreat', '取消'))
-      : button('reserveRetreat', '預約到下一位守門者前撤退'));
+    const reservation = retreatBooking(run, g.resting);
+    const booking = reservation && row();
+    if (reservation) {
+      if (reservation.notice) booking.child(note(reservation.notice));
+      booking.child(button(reservation.command, reservation.label));
+    }
     // In a short encounter pane, keep immediate retreat above the units and defer the reservation.
     if (booking && !compactFight) actions.child(booking);
     if (g.pendingIntervention && !['hintSeen', 'depart'].includes(g.pendingIntervention)) {
@@ -526,8 +534,7 @@ export default class Delve extends View {
           .child(mark).child(div().min_w(0).child(moment.action)));
       }
       if (live && fight) party.child(live);
-      if (compactFight) party.child(booking);
-      party.child(note('鎖定後不會被自動換下'));
+      if (compactFight && booking) party.child(booking);
       body.child(party);
     }
     // Narrow panes keep the entire encounter above the map; short panes defer it to details.
@@ -551,6 +558,7 @@ export default class Delve extends View {
     if (!this.sceneDetails) return root.child(page.child(details));
 
     if (this.shortScene) details.child(overview());
+    details.child(note(workHint)).child(note('鎖定後不會被自動換下'));
     if (run) {
       details.child(numberText(`隊伍 ${run.level} 級 · 經驗 ${run.xp}／${g.rules.xpNeed(run.level)}`));
       const detail = (unit, name) => {
