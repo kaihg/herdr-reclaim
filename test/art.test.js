@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readContent } from '../mod/herdr-delve/content.js';
 import { rasterSize } from '../mod/herdr-delve/theme-art.js';
+import { sceneBandLayout } from '../mod/herdr-delve/scene-band-layout.js';
 import table from '../mod/herdr-delve/table.json';
 
 // Exercise the same directory read as QuickJS, including native missing-directory errors.
@@ -58,6 +59,30 @@ test('64 像素磚與 8 像素飾條補償 zoom，不因視窗縮放偏離原尺
   expect(rasterSize(64, 1.25)).toBe(51.2);
   expect(rasterSize(8, 0.8)).toBe(10);
 });
+
+test('場景帶跟著本局區域而非下局選擇；缺當區插畫或當前配色的石磚都不留圖框', () =>
+  withPack({ art: 'other' }, ['scene-camp.png', 'scene-z2a3.png', 'stone-dark.png'], ({ art }) => {
+    const dark = { appearance: 'dark' }, light = { appearance: 'light' };
+    const layout = (run, palette) => sceneBandLayout(run, art, palette, false, 796, 1);
+    expect(layout(null, dark).scene).toBe('mods/herdr-delve/art/other/v1/scene-camp.png');
+    expect(layout({ area: 'z2a3' }, dark).scene).toBe('mods/herdr-delve/art/other/v1/scene-z2a3.png');
+    expect(layout({ area: 'z2a4' }, dark)).toBeNull();
+    expect(layout({ area: 'z2a3' }, light)).toBeNull();
+  }));
+
+test('場景帶等比縮放且整數磚填滿左右直到插畫下緣，不漏最後半塊', () =>
+  withPack({ art: 'other' }, ['scene-camp.png', 'stone-light.png'], ({ art }) => {
+    for (const [width, narrow, zoom] of [[796, false, 1], [993, false, 1.25], [358, true, 1], [145, true, 0.8]]) {
+      const { pictureWidth, height, rows, columns, tile } = sceneBandLayout(null, art, { appearance: 'light' }, narrow, width, zoom);
+      expect(tile * zoom).toBe(64);
+      expect(pictureWidth / height).toBeCloseTo(16 / 9);
+      expect(pictureWidth * zoom).toBeLessThanOrEqual(width);
+      expect(rows * tile).toBeGreaterThanOrEqual(height);
+      const side = (width - pictureWidth * zoom) / 2;
+      expect(columns * 64).toBeGreaterThanOrEqual(side);
+      expect((columns - 1) * 64).toBeLessThan(side);
+    }
+  }));
 
 const denied = () => { throw new TypeError('path is outside every granted read root'); };
 

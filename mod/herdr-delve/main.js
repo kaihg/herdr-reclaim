@@ -15,6 +15,7 @@ import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from '
 import { currentAlly, healthText, hpRatio, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { routeOverview } from './ladder-view.js';
+import { sceneBand } from './scene-band.js';
 import { journalCommand } from './journal-reading.js';
 import { importantLine, renderJournal } from './journal-view.js';
 import { card, commandControl, commandLink, focusButton, heading, numberText, sectionLabel, sheet } from './ui-kit.js';
@@ -433,7 +434,12 @@ export default class Delve extends View {
     const title = heading((!g.readOnly && moment.title) || gameScene(g));
     const label = sectionLabel('場景', t);
     if (compactFight) scene.child(row().child(label).child(title));
-    else scene.child(label).child(title);
+    else {
+      scene.child(label);
+      const band = sceneBand(this, run, g.content.art, t);
+      if (band) scene.child(band);
+      scene.child(title);
+    }
     if (moment.live && !fight) scene.child(div().text_color(t.accent).child(moment.live));
     if (run) scene.child(note(`${text(run.area)} · ${cellTitle(g, activeCell)} · ${stepText(run, g.content.areas[run.area], text)}`));
     else {
