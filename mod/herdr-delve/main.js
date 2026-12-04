@@ -5,6 +5,7 @@ import { agents, terminals, machines, panes, spaces, theme, checking, appHome, r
 import { readdir } from 'fs/promises';
 import { Expedition } from './host.js';
 import { campControls, campPageCommand, campPreparation, campView, individualDetails, pendingInterventionText, requestBatchRelease, talentNodeLines } from './camp-view.js';
+import { directoryEntry, individualCard, optionCard } from './camp-cards.js';
 import { amountText, carriedRelease, hasBuyableTalent, lastCarry, modifierConflict, modifierLabels, talentCostReason } from './camp-options.js';
 import { branchNames, materialNeeds, talentEffect, talentPrice } from './talent-view.js';
 import { feedbackAt } from './camp-feedback.js';
@@ -69,16 +70,17 @@ function campPage(page, game, narrow, view, t, hasError) {
   const multiplier = modifierMultiplier(modifiers, game.content.table).text;
   const firstCell = ladderCells(game.content.table, game.content.areas)[0];
   const modifiersUnlocked = state.modifiersUnlocked === true || state.cleared.includes(firstCell);
+  const section = view.campSection;
+  const inside = narrow && section;
+  const prep = inside ? null : campPreparation(game);
   const menu = [
-    ['next', '改選下一局', ''],
+    ['next', '改選下一局', prep?.destination ?? ''],
     ['mods', '修飾', `${modifiersUnlocked ? `${modifierSummary} · 結算 ×${multiplier}` : '尚未開放'}${game.pendingIntervention?.startsWith('setMods:') ? ' ⏳' : ''}`],
     ['carry', '帶出', `${state.carry.length}/${carryLimit} 隻`],
     ['talents', '天賦樹', !game.readOnly && !game.pendingIntervention && hasBuyableTalent(state, game.content) ? '有可購買的天賦' : ''],
     ['storage', '倉庫', `${state.storage.length}/${storageCapacity} 隻`],
   ];
   const link = (cmd, label, selected = false) => commandLink(cmd, label, dispatchCommand, t, selected);
-  const section = view.campSection;
-  const inside = narrow && section;
   const sectionName = section && menu.find(row => row[0] === section)[1];
   const navigation = h_flex().gap(6)
     .child(link(inside ? 'backCamp' : 'closeCamp', inside ? '返回目錄' : '回到冒險'));
@@ -101,6 +103,7 @@ function campPage(page, game, narrow, view, t, hasError) {
     // All section navigation goes through campPageCommand.
     const out = card(t, narrow).child(sectionLabel(sectionName, t));
     if (section === 'carry' || section === 'storage') {
+      out.gap(6);
       const carry = new Set(state.carry), storage = section === 'storage';
       const names = state.storage.filter(ind => carry.has(ind.id)).map(ind => text(ind.sp));
       out.child(heading(`已選帶出 ${carry.size} 隻：${names.join('、')}`));
@@ -122,34 +125,32 @@ function campPage(page, game, narrow, view, t, hasError) {
       for (const [index, individual] of state.storage.entries()) {
         if (released && receipt.index === index) releasedLine();
         const picked = carry.has(individual.id);
-        const title = `${text(individual.sp)}・${text(individual.trait)}${individual.shiny ? '・異色' : ''}${individual.keep ? '・留著' : ''}${picked ? '・已選帶出' : ''}`;
-        const row = card(t, narrow).child(div().child(title));
+        const row = individualCard(individual, picked, text, t, narrow);
         const details = individualDetails(game, individual, view);
         const actions = div().flex().flex_wrap().items_center().gap(8)
           .child(link(`toggleIndividual:${individual.id}`, details ? '收合詳情' : '查看詳情 ›'));
-        const finishActions = () => {
-          row.child(actions);
-          if (details) row.child(div().text_color(t.muted).child(details));
-        };
         if (section === 'carry') {
           const reason = picked && carry.size === 1 ? lastCarry : !picked && carry.size >= carryLimit ? '帶出數已滿。先移出另一隻，再加入這隻。' : '';
           const ids = picked ? state.carry.filter(id => id !== individual.id) : [...state.carry, individual.id];
           actions.child(control(`setCarry:${ids.join(',')}`, picked ? '移出帶出' : '加入帶出', reason));
-          finishActions();
+          row.child(actions);
+          if (details) row.child(div().text_color(t.muted).child(details));
           response(row, `setCarry:${individual.id}`, picked ? '已選為下一局帶出' : '已移出帶出', reason);
         } else {
           const keep = `keep:${individual.id}`, release = `release:${individual.id}`;
           actions.child(control(keep, individual.keep ? '取消留著' : '留著'));
-          finishActions();
-          response(row, keep, individual.keep ? '已標記留著' : '已取消留著');
+          // Separate the irreversible action from “keep”, even when the row wraps.
           const reason = picked ? (state.storage.length === 1 ? `倉庫最後一隻。${carriedRelease}` : carriedRelease) : '';
-          const releaseArea = v_flex().gap(3).mt(4);
+          const releaseArea = v_flex().min_w(0).pl(8).border_l(1).border_color(t.border);
           if (reason) response(releaseArea, release, '', reason);
           else {
             releaseArea.child(control(release, '放生'));
             response(releaseArea, release, '');
           }
-          row.child(releaseArea);
+          actions.child(releaseArea);
+          row.child(actions);
+          if (details) row.child(div().text_color(t.muted).child(details));
+          response(row, keep, individual.keep ? '已標記留著' : '已取消留著');
         }
         if (storage || picked) out.child(row);
         else candidates.child(row);
@@ -166,16 +167,14 @@ function campPage(page, game, narrow, view, t, hasError) {
       for (const branch in branchNames) {
         const nodes = table.talents[branch], rank = state.talents?.[branch] || 0;
         const next = nodes[rank], cmd = `buyTalent:${branch}`;
-        const row = card(t, narrow);
+        const lines = next ? talentNodeLines(narrow, talentEffect(next), talentPrice(next, text)) : ['已完成'];
+        const row = optionCard(branchNames[branch], lines, t, narrow, !next);
         if (next) {
           const reason = talentCostReason(state, next, text);
-          for (const line of talentNodeLines(narrow, `${branchNames[branch]}：${talentEffect(next)}`, talentPrice(next, text))) {
-            row.child(div().child(line));
-          }
           if (reason) row.child(control(cmd, '購買（尚不足）', reason));
           else row.child(focusButton(cmd, '購買', dispatchCommand, t, 'primary', !!(game.readOnly || game.pendingIntervention)));
           response(row, `${cmd}:${rank}`, '', reason);
-        } else row.child(div().child(`${branchNames[branch]}：已完成`));
+        }
         // The purchase advances rank; its receipt still belongs to the node just learned.
         if (rank && receipt?.phase === 'success' && receipt.row === `${cmd}:${rank - 1}`) {
           response(row, receipt.row, `已學會：${talentEffect(nodes[rank - 1])}`);
@@ -200,10 +199,8 @@ function campPage(page, game, narrow, view, t, hasError) {
         const rank = state.talents?.[branch] || 0;
         for (const [i, node] of table.talents[branch].entries()) {
           if (i === rank) continue;
-          const title = `${branchNames[branch]} ${i + 1}（${i < rank ? '已購' : '未解鎖'}）：${talentEffect(node)}`;
-          const row = v_flex().gap(2);
-          for (const line of talentNodeLines(narrow, title, talentPrice(node, text))) row.child(div().text_color(t.muted).child(line));
-          out.child(row);
+          const title = `${branchNames[branch]} ${i + 1}（${i < rank ? '已購' : '未解鎖'}）`;
+          out.child(optionCard(title, talentNodeLines(narrow, talentEffect(node), talentPrice(node, text)), t, narrow, true));
         }
       }
       return out;
@@ -217,20 +214,20 @@ function campPage(page, game, narrow, view, t, hasError) {
       }
       if (!modifiersUnlocked) {
         const reason = `修飾尚未開放。請先通關「${cellTitle(game, firstCell)}」。`;
-        response(out, receipt?.input.startsWith('setMods:') ? receipt.row : 'mods:locked', '', reason);
-        out.child(link('selectCamp:carry', '前往整備帶出 ›'));
+        const row = card(t, narrow).border_dashed().border_color(t.muted);
+        response(row, receipt?.input.startsWith('setMods:') ? receipt.row : 'mods:locked', '', reason);
+        out.child(row.child(link('selectCamp:carry', '前往整備帶出 ›')));
         return out;
       }
       for (const [code, entry] of Object.entries(entries)) {
         const label = modifierLabels[code] ?? code;
-        const row = card(t, narrow);
         const picked = modifiers.includes(code);
         const next = picked ? modifiers.filter(m => m !== code) : [...modifiers, code];
         const conflict = picked ? '' : modifierConflict(modifiers, next, entries);
         const full = next.length > maxSelected ? `已選滿 ${maxSelected} 項。請先移除一項。` : '';
         const reason = conflict && full ? `已選滿 ${maxSelected} 項。${conflict}` : conflict || full;
-        row.child(div().child(`${picked ? '✓ ' : ''}${label}｜${modifierCosts[code] ?? code}`));
-        row.child(numberText(`結算 ×${entry.multiplier}`).text_color(t.muted));
+        const row = optionCard(`${picked ? '✓ ' : ''}${label}`, [modifierCosts[code] ?? code,
+          numberText(`結算 ×${entry.multiplier}`).text_color(t.muted)], t, narrow);
         row.child(control(`setMods:${next.join(',')}`, picked ? '移除' : '選擇', reason));
         response(row, `setMods:${code}`, picked ? `已選擇${label}` : `已移除${label}`, reason);
         out.child(row);
@@ -270,11 +267,13 @@ function campPage(page, game, narrow, view, t, hasError) {
   };
   const directory = () => {
     const menuCard = card(t, narrow).child(sectionLabel('目錄', t));
-    for (const [key, title, summary] of menu) menuCard.child(link(`selectCamp:${key}`, summary ? `${title} ${summary}` : title, section === key));
+    if (!narrow) menuCard.w(256);
+    for (const [key, title, summary] of menu) {
+      menuCard.child(directoryEntry(key, title, summary, section === key, game.content.art, dispatchCommand, t, narrow));
+    }
     return menuCard;
   };
   const preparation = () => {
-    const prep = campPreparation(game);
     const panel = card(t, narrow).child(sectionLabel('準備下一局', t))
       .child(div().child(`下一局：${prep.destination}`))
       .child(div().child(`帶出：${prep.party}`));
