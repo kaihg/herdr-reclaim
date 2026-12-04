@@ -12,7 +12,8 @@ import { feedbackAt } from './camp-feedback.js';
 import { modifierMultiplier } from './rules.js';
 import { statusLine } from './status.js';
 import { blockedNarrative, gameScene, routeHintSummary, statusErrorText } from './status-message.js';
-import { currentAlly, healthText, hpRatio, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
+import { currentAlly, healthText, hpText, sceneDetailsButton, scenePageCommand, stepText } from './scene-info.js';
+import { encounterCard } from './encounter-card.js';
 import { cellTitle, recordText, sceneMoments } from './scene-results.js';
 import { routeOverview } from './ladder-view.js';
 import { sceneBand } from './scene-band.js';
@@ -40,16 +41,12 @@ async function openGameTab(game, destination) {
   } finally { runtime.openingGame = false; }
 }
 
-function encounterRow(unit, name, t) {
-  const down = unit.hp <= 0;
-  const width = 48;
-  const track = h_flex().flex_none().w(width).h(6).bg(t.border)
-    .child(div().w(width * hpRatio(unit)).h_full().bg(unit.side === 'ally' ? t.ansi2 : t.ansi1));
-  return h_flex().items_center().gap(4).text_size(13).text_color(down ? t.muted : t.foreground)
-    .child(div().child(name)).child(track).child(numberText(`${hpText(unit)}${down ? '　倒下' : ''}`));
-}
-
 const traitTiers = ['尋常', '出眾', '卓越'];
+
+function enemyTrait(unit, talents) {
+  if (unit.gatekeeper || !(unit.traitTier > 1 || talents?.catch >= 2)) return '';
+  return `${traitTiers[(unit.traitTier || 1) - 1]}特質${unit.shiny ? ' ✨ 異色' : ''}`;
+}
 
 const modifierCosts = {
   noScroll: '下一局不能用回城卷',
@@ -476,31 +473,32 @@ export default class Delve extends View {
     if (run) {
       const party = section();
       if (compactFight) party.line_height('17px').gap(2);
-      const group = () => v_flex().gap(compactFight ? 0 : 2);
+      const group = () => v_flex().min_w(0).gap(compactFight ? 0 : 3);
       const allies = group().child(sectionLabel(`夥伴　·　隊伍 ${run.level} 級`, t));
       run.team.forEach((member, index) => {
-        const name = text(member.sp) + (member.trait ? `・${text(member.trait)}` : '');
+        const trait = member.trait ? text(member.trait) : '';
         const unit = currentAlly(run, index);
-        const memberRow = fight ? encounterRow(unit, name, t) : row().child(div().child(`${name}　${healthText(unit)}`));
-        allies.child(memberRow.child(button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定')));
+        const lock = button(`lock:${member.id}`, member.locked ? '🔓 解除鎖定' : '🔒 鎖定');
+        if (fight) allies.child(encounterCard(unit, trait, lock, g.content, t, narrow, compactFight));
+        else allies.child(row().child(div().child(`${text(member.sp)}${trait ? `・${trait}` : ''}　${healthText(unit)}`)).child(lock));
       });
       if (fight) {
-        const groups = narrow ? v_flex().gap(4) : h_flex().items_start().gap(12);
+        const groups = narrow ? v_flex().gap(compactFight ? 1 : 4) : h_flex().items_start().gap(8);
+        const foes = group().child(sectionLabel('遭遇', t));
         if (!narrow) {
           // Keep both groups on one line; let the records wrap below them at medium widths.
           body.flex_wrap();
           party.min_w(510);
           records.min_w(220);
+          allies.flex_1();
+          foes.flex_1();
         }
-        const foes = group();
+        const addFoe = unit => foes.child(encounterCard(unit, enemyTrait(unit, run.talents ?? g.state.talents),
+          null, g.content, t, narrow, compactFight));
         const gate = fight.units.find(unit => unit.side === 'enemy' && unit.gatekeeper);
-        if (gate) foes.child(sectionLabel('守門者', t)).child(encounterRow(gate, text(gate.sp), t));
-        let first = true;
+        if (gate) addFoe(gate);
         for (const unit of fight.units) {
-          if (unit.side !== 'enemy' || unit.gatekeeper) continue;
-          if (first) foes.child(sectionLabel('遭遇', t));
-          first = false;
-          foes.child(encounterRow(unit, text(unit.sp), t));
+          if (unit.side === 'enemy' && !unit.gatekeeper) addFoe(unit);
         }
         party.child(groups.child(allies).child(foes));
       } else party.child(allies);
@@ -540,8 +538,8 @@ export default class Delve extends View {
       run.team.forEach((member, i) => detail(currentAlly(run, i), `${text(member.sp)}${member.trait ? `・${text(member.trait)}` : ''}`));
       for (const unit of run.cur?.units || []) {
         if (unit.side !== 'enemy') continue;
-        const showTier = !unit.gatekeeper && (unit.traitTier > 1 || (run.talents ?? g.state.talents)?.catch >= 2);
-        detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${showTier ? `　${traitTiers[(unit.traitTier || 1) - 1]}特質${unit.shiny ? ' ✨ 異色' : ''}` : ''}`);
+        const trait = enemyTrait(unit, run.talents ?? g.state.talents);
+        detail(unit, `${unit.gatekeeper ? '守門者' : '遭遇'}：${text(unit.sp)}${trait ? `　${trait}` : ''}`);
       }
       details.child(numberText(`這一局找到的貨幣　${amountText(run.gains)}`))
         .child(note(`本局素材（尚未結算）　${Object.entries(run.materials || {}).filter(([, n]) => n).map(([code, n]) => `${text(code)} ${amountText(n)}`).join('　') || '尚無'}`))
