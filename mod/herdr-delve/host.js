@@ -359,24 +359,26 @@ export class Expedition {
   depart() { return this.intervene('depart'); }
 
   readActivity() {
-    const api = this.api;
-    const sample = activity(api.agents(), api.terminals(), api.machines(), api.panes(), this.workers);
-    this.workers = sample.workers;
+    const { api, runtime } = this;
+    // A new view may be the first one to observe the last worker stopping.
+    const sample = activity(api.agents(), api.terminals(), api.machines(), api.panes(), runtime.workers);
+    runtime.workers = sample.workers;
     return sample;
   }
 
   sampleRest(now, sample, after) {
+    // Share the onset, not the rendered flag or a timer tied to another view.
+    if (sample?.state === 'moving') this.runtime.idleSince = null;
     if (!this.state?.run || this.state.run.complete || sample.state === 'moving') {
-      this.idleSince = null;
       this.resting = false;
       this.restTimer?.cancel();
       this.restTimer = null;
       return;
     }
-    this.idleSince ??= Math.min(now, sample.stoppedAt ?? now);
-    this.resting = now - this.idleSince >= REST_DELAY;
+    const idleSince = this.runtime.idleSince ??= Math.min(now, sample.stoppedAt ?? now);
+    this.resting = now - idleSince >= REST_DELAY;
     if (!after || this.resting || this.restTimer) return;
-    this.restTimer = after(this.idleSince + REST_DELAY - now, () => {
+    this.restTimer = after(idleSince + REST_DELAY - now, () => {
       this.restTimer = null;
       if (this.closed || this.closing) return false;
       this.observeRest();

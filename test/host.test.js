@@ -459,6 +459,44 @@ test('#124 接縫 B：工作終端消失時，不借用其他終端舊的停止�
   expect(restMarker(h)).toBe('☾ 歇息');
 });
 
+test('#130 接縫 B：工作中新掛載顯示行進；最後停工的期限也適用於途中及歇息後掛載的畫面', async () => {
+  const s = sandbox(), owner = await s.open();
+  await owner.depart();
+  async function mount() {
+    const copy = new Expedition(s.api);
+    await copy.open(() => {});
+    copy.observeRest();
+    return copy;
+  }
+  const moving = await mount();
+  expect(moving.resting).toBe(false);
+  const stop = s.world.time + 100;
+  s.world.agents = [{ ...root, status: 'done', since: stop }];
+  s.world.time = stop + 4000;
+  // 新畫面是第一個讀到停工回報的 copy，不能再等完整五秒。
+  const during = await mount();
+  const views = [owner, moving, during];
+  s.world.time = stop + 4999;
+  for (const copy of views) { copy.observeRest(); expect(copy.resting).toBe(false); }
+  s.world.time++;
+  for (const copy of views) { copy.observeRest(); expect(copy.resting).toBe(true); }
+  await owner.close();
+  expect((await mount()).resting).toBe(true);
+  s.world.agents = [root]; // 既有 copy 尚未再取樣，新畫面仍須優先採用當下的工作。
+  expect((await mount()).resting).toBe(false);
+});
+
+test('#130 接縫 B：從未工作時冷啟動，不以無關 agent 的舊時間跳過五秒', async () => {
+  const s = sandbox(), state = createRules(loadContent(table, theme)).advance(newState(42, table), 'depart').state;
+  s.files.set(save, JSON.stringify({ state }));
+  s.world.time = 100000;
+  s.world.agents = [{ ...root, status: 'idle', since: 100 }];
+  const copy = await s.open();
+  copy.observeRest(); expect(copy.resting).toBe(false);
+  s.world.time += 4999; copy.observeRest(); expect(copy.resting).toBe(false);
+  s.world.time++; copy.observeRest(); expect(copy.resting).toBe(true);
+});
+
 const child = (address, parent, status = 'working', state = 'live') => ({ address, parent, status, state });
 for (const [name, status, descendants, panes, count] of [
   ['blocked', 'blocked', [], [], 0], ['done', 'done', [], [], 0], ['idle', 'idle', [], [], 0], ['error', 'error', [], [], 0], ['無狀態', null, [], [], 0],
