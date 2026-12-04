@@ -1,4 +1,11 @@
+import { importantRecord, recordText } from './scene-results.js';
+
 export const sections = { summaries: '局摘要', dex: '圖鑑', pages: '殘頁' };
+
+export function journalRecordText(game, event) {
+  const result = recordText(game, event);
+  return (event.kind === 'win' || event.kind === 'flee') && !importantRecord(event) ? `遭遇結果｜${result}` : result;
+}
 
 // Nonzero catches belong on the closed summary; keep the zero counts available in details.
 export function summaryCounts(s, zeros) {

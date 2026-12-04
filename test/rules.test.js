@@ -1,5 +1,6 @@
 import { hintRecordText } from '../mod/herdr-delve/hint-message.js';
 import { recordText, sceneMoments } from '../mod/herdr-delve/scene-results.js';
+import { journalRecordText } from '../mod/herdr-delve/journal-reading.js';
 import { routeHintSummary, statusMarkers, statusNarrative } from '../mod/herdr-delve/status-message.js';
 import { createRules, modifierMultiplier, newState } from '../mod/herdr-delve/rules.js';
 import { loadContent } from '../mod/herdr-delve/content.js';
@@ -1754,6 +1755,8 @@ test('旅誌 AC2/3 接縫 A：同種兩隻各計一次；異色未捕獲也記�
   first.run.cur.t = table.fightCap;
   const fled = rules.advance(first, 'beat');
   expect(fled.events.some(e => e.kind === 'flee')).toBe(true);
+  const escape = fled.events.find(e => e.kind === 'flee');
+  expect(journalRecordText({ content }, escape)).toBe(`遭遇結果｜${recordText({ content }, escape)}`);
   expect(fled.state.dex.z1s02.familiarity).toBe(2);
   const next = rules.advance(fled.state, 'beat').state;
   expect(next.dex.z1s02).toMatchObject({ familiarity: 4, lore: 3 });
@@ -1810,6 +1813,7 @@ test.each([
   expect(game.records.map(e => e.kind)).toEqual(['win']);
   game.state = rules.advance(win.state, 'beat').state;
   expect(recordText(game, sceneMoments(game).pinned)).toContain(live);
+  expect(journalRecordText(game, game.records[0])).toBe(recordText(game, game.records[0]));
 });
 
 test.each(['首次', '已改營地', '已開放', '重刷'])('#102 接縫 A：通關%s只說實際解鎖與出發地', mode => {
@@ -1843,6 +1847,7 @@ test('#102 接縫 A：守門者勝利接下一區；有卷重試、無卷顯示�
     const result = rules.advance(before, 'beat');
     const game = { state: result.state, records: result.events.filter(e => e.type === 'record'), content: shipped };
     const moment = sceneMoments(game);
+    for (const event of game.records) expect(journalRecordText(game, event)).toBe(recordText(game, event));
     return { title: moment.title, message: recordText(game, moment.pinned) };
   };
   expect(advance('enemy', 1).title).toBe(`打倒${theme.z1g1}，前往${theme.z1a2}`);

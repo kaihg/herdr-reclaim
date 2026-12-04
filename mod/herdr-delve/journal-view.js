@@ -4,17 +4,19 @@ import { journalZones, loreCode } from './journal.js';
 import { collectionEntry } from './journal-collection.js';
 import { rasterSize } from './theme-art.js';
 import { recordWindows } from './record-window.js';
-import { accentResult, importantRecord, recordText } from './scene-results.js';
+import { accentResult, importantRecord } from './scene-results.js';
 import { pageTitle } from './theme-text.js';
 import { amountText } from './camp-options.js';
 import { card, commandControl, commandLink, heading, numberText, sectionLabel } from './ui-kit.js';
 
-import { sections, summaryCounts } from './journal-reading.js';
+import { journalRecordText, sections, summaryCounts } from './journal-reading.js';
 const outcomes = { retreat: ['撤退', 'ansi3'], death: ['死亡', 'ansi1'], clear: ['通關', 'ansi2'] };
 const pageSize = 12;
 
 export function recordLine(value, event, t) {
-  return div().text_color(accentResult(event) ? t.accent : t.foreground).child(value);
+  const line = div().text_color(accentResult(event) ? t.accent : t.foreground);
+  if (importantRecord(event) || event.kind === 'wipe') line.border_l(2).border_color(t.muted).pl(6).font_semibold();
+  return line.child(value);
 }
 
 function collectionMark(initial, portrait, size, repaint, cx, t) {
@@ -41,7 +43,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
     for (const value of values) group.child(numberText(value).flex_none().whitespace_nowrap());
     return group;
   };
-  const header = panel().child(sectionLabel('冒險手記', t)).child(row().items_center()
+  const header = panel().child(row().items_center()
     .child(heading(fullLog ? '全部紀錄' : '旅誌')).child(link('closeJournal', '回到冒險')));
   const tabs = row();
   if (fullLog) {
@@ -72,22 +74,20 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
     const [lo, hi] = recordWindows(records, !!state.run, table.journal.recordLimit)[j.period];
     const list = panel().child(sectionLabel(j.period === 'previous' ? '上一局紀錄' : '本局紀錄', t));
     const [offset, end] = range(list, hi - lo);
-    if (lo === hi) list.child(prose(j.period === 'previous' ? '上一局還沒有紀錄' : state.run ? '還沒走完第一步。' : '還沒出發。出發後，經過的事會記在這裡。'));
+    if (lo === hi) list.child(prose(j.period === 'previous' ? '上一局還沒有紀錄' : state.run ? '還沒走完第一步。' : '還沒出發。'));
     for (let i = hi - end; i < hi - offset; i++) {
       const event = records[i];
-      let result = recordText(game, event);
       const block = div().flex().flex_col().gap(2).min_w(0).w_full().max_w(620).flex_none().whitespace_normal();
       if (event.kind === 'composition') block.child(sectionLabel('進入區域', t));
       else if (event.kind === 'end') block.child(heading('局末結算'));
-      else if (event.kind === 'win' || event.kind === 'wipe' || event.kind === 'flee') result = `遭遇結果｜${result}`;
-      block.child(recordLine(importantRecord(event) ? `重要結果｜${result}` : result, event, t));
+      block.child(recordLine(journalRecordText(game, event), event, t));
       list.child(block);
     }
     page.child(list);
   } else if (j.section === 'summaries') {
     const summaries = state.summaries || [];
-    const list = div().flex().flex_col().flex_none().gap(8).child(sectionLabel('局摘要', t));
-    if (!summaries.length) list.child(prose('還沒有局摘要。完成一局後，這裡會留下結果。'));
+    const list = div().flex().flex_col().flex_none().gap(8);
+    if (!summaries.length) list.child(prose('完成一局後留下局摘要。'));
     const [offset, end] = range(list, summaries.length);
     for (let n = offset; n < end; n++) {
       const i = summaries.length - n - 1, s = summaries[i];
@@ -130,7 +130,7 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
         group.child(commandControl(line, cmd, `${name}｜${status}${j.detail === code ? '・收合' : ''}`, dispatch, t, { kind: 'link' }));
         if (j.detail !== code) continue;
         const unlocked = e.lore ?? (seen ? 1 : 0);
-        if (!seen) group.child(prose('遇見牠後，會寫下第一段記載。'));
+        if (!seen) group.child(prose('首次遇見後解開記載。'));
         for (let part = 1; part <= unlocked; part++) group.child(prose(text(loreCode(code, part))));
         group.child(numberText(`熟悉度 ${e.familiarity ?? (seen ? 1 : 0)}　記載 ${unlocked}/3${gate ? '' : e.shinySeen ? '　見過異色' : '　未見過異色'}`));
         if (seen) {
@@ -142,17 +142,17 @@ export function renderJournal(page, game, view, t, dispatch, cellTitle, cx) {
           }
         }
       }
-      title.child(heading(`${text(zone)}・${completed === entries.size ? '圖鑑完成' : '圖鑑未完成'}`))
+      title.child(heading(completed === entries.size ? `${text(zone)}・圖鑑完成` : text(zone)))
         .child(numberText(`${completed}／${entries.size}`));
-      page.child(panel().child(sectionLabel('圖鑑', t)).child(title).child(group));
+      page.child(panel().child(title).child(group));
     }
   } else {
     const pages = state.pages || [];
-    if (!pages.length) page.child(panel().child(sectionLabel('殘頁', t)).child(prose('首次打倒守門者等里程碑會留下殘頁。')));
+    if (!pages.length) page.child(panel().child(prose('首次打倒守門者等里程碑會留下殘頁。')));
     for (const code of pages) {
       const story = text(code);
       const title = pageTitle(story);
-      const entry = panel().gap(12).py(14).mb(6).child(sectionLabel('殘頁', t));
+      const entry = panel().gap(12).py(14).mb(6);
       if (title) entry.child(heading(title));
       page.child(entry.child(prose(story.slice(title.length).trimStart()).line_height('25px')));
     }
